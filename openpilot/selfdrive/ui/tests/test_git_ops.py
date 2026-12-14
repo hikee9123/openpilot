@@ -3,12 +3,63 @@ from unittest.mock import Mock
 
 import pytest
 
-from openpilot.selfdrive.ui.git_ops import GitError, Repository, remote_name
+from openpilot.selfdrive.ui.git_ops import GitError, Repository, UpdateMonitor, remote_name
 
 
 class Params(dict):
   def get_bool(self, key):
     return bool(self.get(key))
+
+  def put(self, key, value, block=False):
+    self[key] = value
+
+
+def test_request_ignores_old_failures_and_recovers_after_slow_download():
+  params = Params(UpdaterState="idle", UpdateFailedCount=2, LastUpdateException="old")
+  monitor = UpdateMonitor(params)
+  monitor.before_request(0.)
+  monitor.result("requested")
+  monitor.refresh(10., True)
+  assert monitor.status == "requested"
+  params["UpdaterState"] = "downloading..."
+  monitor.refresh(11., True)
+  monitor.refresh(911., True)
+  assert monitor.status == "stalled"
+  params["UpdaterState"] = "finalizing update..."
+  monitor.refresh(915., True)
+  assert monitor.status == "requested"
+  params["UpdateAvailable"] = True
+  monitor.refresh(926., True)
+  assert monitor.status == "pending"
+  params["UpdateAvailable"] = False
+  monitor.refresh(927., True)
+  assert params["CustomGitUpdateStatus"] == "idle"
+
+
+@pytest.mark.parametrize(("change", "elapsed", "expected"), [
+  ({"UpdateFailedCount": 4}, 2., "failed"), ({"LastUpdateException": "new"}, 3., "failed"), ({}, 120., "timeout"),
+])
+def test_new_failures_and_timeout(change, elapsed, expected):
+  params = Params(UpdaterState="idle", UpdateFailedCount=3)
+  monitor = UpdateMonitor(params)
+  monitor.before_request(10.)
+  monitor.result("requested")
+  params.update(change)
+  monitor.refresh(10. + elapsed, True)
+  assert monitor.status == "failed" and params["CustomGitUpdateError"] == expected
+
+
+def test_interruption_and_restart():
+  params = Params(UpdaterState="idle")
+  monitor = UpdateMonitor(params)
+  monitor.before_request(1.)
+  monitor.result("requested")
+  assert UpdateMonitor(params).status == "interrupted"
+  monitor.refresh(2., False)
+  assert monitor.status == "interrupted"
+  params["UpdateAvailable"] = True
+  monitor.refresh(4., True)
+  assert monitor.status == "pending"
 
 
 def git(repo, *args):

@@ -843,12 +843,12 @@ msgid "A negative speed means the gap is closing."
 msgstr "상대 속도가 음수이면 앞차와의 거리가 줄어들고 있습니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
-msgid "UI frame time"
-msgstr "화면 프레임 시간"
+msgid "UI frame time and car data lag"
+msgstr "화면 갱신 간격 및 차량 데이터 지연"
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
-msgid "Time between display frames in milliseconds."
-msgstr "화면이 갱신되는 간격을 밀리초 단위로 표시합니다."
+msgid "Display frame interval and vehicle data processing lag in milliseconds."
+msgstr "화면 갱신 간격과 차량 데이터 처리 지연을 밀리초 단위로 표시합니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Pedal colors on speedometer"
@@ -903,6 +903,14 @@ msgid "When disabled, the display stays dim. Touch the screen to wake it."
 msgstr "이 옵션을 끄면 어두운 화면을 유지합니다. 화면을 터치하면 다시 밝아집니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "{} s"
+msgstr "{}초"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "OFF  {} s"
+msgstr "종료 {}초 전"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Shutdown after driving"
 msgstr "주행 후 기기 자동 종료"
 
@@ -913,6 +921,14 @@ msgstr "시속 36km를 초과해 주행한 뒤 시동을 끄면 남은 시간이
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Shutdown waits for updates to finish."
 msgstr "업데이트 중에는 종료를 보류합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Shutdown presets"
+msgstr "종료 시간 바로 설정"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Hold + or - for 1, 3 or 5 seconds to adjust by 5, 10 or 60 seconds per step."
+msgstr "+ 또는 - 버튼을 1초, 3초, 5초 이상 누르면 각각 5초, 10초, 60초씩 조절합니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Show peak CPU temperature and the busiest core. Each value changes color independently."
@@ -927,8 +943,8 @@ msgid "The gauge shows the input voltage independently of the HUD. The fill foll
 msgstr "HUD를 꺼도 입력 전압을 표시합니다. 아이콘 채움은 전압에 따른 상대 표시이며 배터리 잔량과 다릅니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
-msgid "Show horizontal accuracy and altitude separately. A dash indicates an unavailable measurement."
-msgstr "GPS 수평 정확도와 고도를 따로 표시합니다. 제공되지 않는 값은 대시로 표시합니다."
+msgid "Show GPS source, accuracy and altitude. QCOM may show unitless VDOP instead of horizontal accuracy."
+msgstr "GPS 출처, 정확도와 고도를 표시합니다. QCOM이 수평 정확도를 제공하지 않으면 단위가 없는 수직 정밀도 저하율(VDOP)을 표시합니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "The angle turns orange beyond 30 degrees and red beyond 55 degrees in either direction."
@@ -945,6 +961,34 @@ msgstr "종료 대기"
 #: openpilot/selfdrive/ui/onroad/custom_hud.py
 msgid "Camera feed unavailable"
 msgstr "카메라 영상 없음"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Wide camera only"
+msgstr "광각 카메라만 표시 중"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Narrow camera only"
+msgstr "일반 카메라만 표시 중"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "No fix"
+msgstr "미수신"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Checking for updates"
+msgstr "업데이트 확인 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Downloading update"
+msgstr "업데이트 다운로드 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Preparing installation"
+msgstr "설치 준비 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Long update. Check Software"
+msgstr "업데이트 지연 · 소프트웨어 탭 확인"
 
 #: openpilot/selfdrive/ui/onroad/custom_hud.py
 msgid "None"

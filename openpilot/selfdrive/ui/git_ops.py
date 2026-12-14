@@ -11,6 +11,63 @@ class GitError(Exception):
   pass
 
 
+class UpdateMonitor:
+  """Observe the system updater without downloading or installing anything here."""
+  def __init__(self, params):
+    self.params = params
+    self.status = params.get("CustomGitUpdateStatus") or "idle"
+    self.error = params.get("CustomGitUpdateError") or ""
+    self.phase = ""
+    self.phase_since = 0.
+    self.initial_failures = 0
+    self.initial_error = None
+    if self.status in ("running", "requested"):
+      self.status, self.error = "interrupted", ""
+
+  def result(self, status, error=""):
+    self.params.put("CustomGitUpdateStatus", status, block=True)
+    self.params.put("CustomGitUpdateError", error, block=True)
+    self.error, self.status = error, status
+
+  def before_request(self, now):
+    self.initial_failures = self.params.get("UpdateFailedCount") or 0
+    self.initial_error = self.params.get("LastUpdateException")
+    self.phase, self.phase_since = "idle", now
+
+  def refresh(self, now, offroad):
+    if self.status not in ("requested", "pending", "stalled", "interrupted"):
+      return
+    if self.params.get_bool("UpdateAvailable"):
+      if self.status != "pending":
+        self.result("pending")
+      return
+    if self.status == "pending":
+      self.result("idle")
+      return
+    if self.status == "interrupted":
+      return
+    if not offroad:
+      self.result("interrupted")
+      return
+
+    phase = self.params.get("UpdaterState") or "idle"
+    if phase != self.phase:
+      self.phase, self.phase_since = phase, now
+      if self.status == "stalled":
+        self.result("requested")
+    elapsed = now - self.phase_since
+    if phase == "idle":
+      failures = self.params.get("UpdateFailedCount") or 0
+      error = self.params.get("LastUpdateException")
+      if failures > self.initial_failures or (error and error != self.initial_error):
+        self.result("failed", "failed")
+      elif elapsed >= 120:
+        self.result("failed", "timeout")
+    elif elapsed >= 900 and self.status != "stalled":
+      # A slow transfer can still succeed. Never cancel the updater on a UI timeout.
+      self.result("stalled")
+
+
 def remote_name(url: str) -> str:
   # Never pass credentials, query strings or fragments to the UI or logs.
   if re.fullmatch(r"[^/@:]+@[^/:]+:.+", url):

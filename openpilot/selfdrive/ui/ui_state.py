@@ -12,8 +12,9 @@ from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
+from openpilot.selfdrive.ui.git_ops import UpdateMonitor
 from openpilot.selfdrive.ui.custom import (DisplayFade, OffroadTimer, adjusted_brightness, display_is_current, display_settings,
-                                         fill_ui_settings, idle_brightness, shutdown_allowed)
+                                         fill_ui_settings, idle_brightness, recording_active, shutdown_allowed, updated_settings)
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
@@ -55,6 +56,8 @@ class UIState:
     self.params = Params()
     self.custom = display_settings(self.params.get("CustomParam"))
     self.power_timer = OffroadTimer()
+    self.git_monitor = UpdateMonitor(self.params)
+    self._next_git_check = 0.
     self._custom_pm: messaging.PubMaster | None = None
     self._last_custom_publish = -1.
     self._custom_seq = 0
@@ -119,7 +122,7 @@ class UIState:
     self.chestnut_state = ChestnutState.DISCONNECTED
     self.started: bool = False
     self.ignition: bool = False
-    self.recording_audio: bool = False
+    self._audio_enabled = False
     self.panda_type: log.PandaState.PandaType = log.PandaState.PandaType.unknown
     self.personality: log.LongitudinalPersonality = log.LongitudinalPersonality.standard
     self.has_longitudinal_control: bool = False
@@ -173,10 +176,12 @@ class UIState:
       self._update_custom()
     device.update()
 
+  @property
+  def recording_audio(self) -> bool:
+    return self.started and self._audio_enabled and recording_active(self.sm, self._started_frame)
+
   def set_custom(self, key: str, value: int | bool):
-    raw = self.params.get("CustomParam")
-    settings = raw.copy() if isinstance(raw, dict) else {}
-    settings[key] = value
+    settings = updated_settings(self.params.get("CustomParam"), key, value)
     self.params.put("CustomParam", settings, block=True)
     self._apply_custom(settings)
     self._last_custom_publish = -1.
@@ -184,13 +189,16 @@ class UIState:
   def _apply_custom(self, raw):
     updated = display_settings(raw)
     previous, self.custom = self.custom, updated
-    if updated["PowerOffMinutes"] != previous["PowerOffMinutes"]:
+    if updated["PowerOffSeconds"] != previous["PowerOffSeconds"]:
       self.power_timer.disarm()
     if updated["ParamAutoScreenOff"] != previous["ParamAutoScreenOff"]:
       device._reset_interactive_timeout()
 
   def _update_custom(self):
     now = time.monotonic()
+    if now >= self._next_git_check:
+      self._next_git_check = now + 1.
+      self.git_monitor.refresh(now, not self.started and not self.ignition)
     refresh = now - self._last_custom_publish >= 1.
     if refresh:
       self._apply_custom(self.params.get("CustomParam"))
@@ -204,8 +212,8 @@ class UIState:
       self._custom_pm.send("uICustom", msg)
       self._last_custom_publish = now
 
-    minutes = int(self.custom["PowerOffMinutes"])
-    if PC or not minutes:
+    seconds = int(self.custom["PowerOffSeconds"])
+    if PC or not seconds:
       return
     sm = self.sm
     driving = (self.started and self.received_since_started("carState") and sm.alive["carState"]
@@ -217,7 +225,7 @@ class UIState:
     # Recheck pending shutdown at 1 Hz while an update is busy or its state is unknown.
     due = self.power_timer.deadline is not None and now >= self.power_timer.deadline
     allowed = due and (refresh or self.power_timer.remaining != 0) and shutdown_allowed(self.params)
-    if self.power_timer.update(now, minutes, ignition=self.ignition, driving=driving, confirmed_offroad=confirmed_offroad,
+    if self.power_timer.update(now, seconds, ignition=self.ignition, driving=driving, confirmed_offroad=confirmed_offroad,
                                allow_shutdown=allowed):
       self.params.put_bool("DoShutdown", True)
 
@@ -335,7 +343,7 @@ class UIState:
       else:
         self.has_longitudinal_control = self.CP.openpilotLongitudinalControl
 
-    self.recording_audio = self.params.get_bool("RecordAudio") and self.started
+    self._audio_enabled = self.params.get_bool("RecordAudio") and self.params.get("EnableLogging") is not False
     self.is_metric = self.params.get_bool("IsMetric")
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
     self.always_on_dm = self.params.get_bool("AlwaysOnDM")

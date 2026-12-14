@@ -1,15 +1,45 @@
+import time
+from functools import partial
+
 import raylib_nb as rl
 
-from openpilot.selfdrive.ui.custom import RANGES
+from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
 from openpilot.selfdrive.ui.layouts.settings.operations import Operations
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+
+
+class ShutdownButton(RepeatButton):
+  def __init__(self, text, callback, font_size):
+    self._pressed_at = 0.
+    super().__init__(text, lambda: callback(shutdown_step(time.monotonic() - self._pressed_at)), font_size)
+
+  def _handle_mouse_press(self, mouse_pos):
+    self._pressed_at = time.monotonic()
+    super()._handle_mouse_press(mouse_pos)
+
+
+class ShutdownPresets(ItemAction):
+  def __init__(self):
+    super().__init__(width=740)
+    self.buttons = []
+    for seconds in (15, 30, 60, 300):
+      button = self._child(Button(tr("{} s").format(seconds), partial(ui_state.set_custom, "PowerOffSeconds", seconds),
+                                  font_size=40, button_style=ButtonStyle.PILL, text_padding=0))
+      button.set_touch_valid_callback(self._touch_valid)
+      self.buttons.append(button)
+
+  def _render(self, rect):
+    width = rect.width / len(self.buttons)
+    for i, button in enumerate(self.buttons):
+      button.render(rl.Rectangle(rect.x + i * width, rect.y + (rect.height - BUTTON_HEIGHT) / 2, width - 12, BUTTON_HEIGHT))
 
 
 class DisplayValue(ItemAction):
@@ -17,8 +47,12 @@ class DisplayValue(ItemAction):
     super().__init__(width=540)
     self.key = key
     _, low, high = RANGES[key]
-    self.minus = self._child(RepeatButton("-", lambda: self.adjust(-1), 50))
-    self.plus = self._child(RepeatButton("+", lambda: self.adjust(1), 50))
+    if key == "PowerOffSeconds":
+      self.minus = self._child(ShutdownButton("-", lambda step: self.adjust(-step), 50))
+      self.plus = self._child(ShutdownButton("+", self.adjust, 50))
+    else:
+      self.minus = self._child(RepeatButton("-", lambda: self.adjust(-1), 50))
+      self.plus = self._child(RepeatButton("+", lambda: self.adjust(1), 50))
     self.minus.set_enabled(lambda: self.enabled and ui_state.custom[key] > low)
     self.plus.set_enabled(lambda: self.enabled and ui_state.custom[key] < high)
     for button in (self.minus, self.plus):
@@ -26,8 +60,8 @@ class DisplayValue(ItemAction):
 
   def adjust(self, step):
     _, low, high = RANGES[self.key]
-    value = ui_state.custom[self.key] + step
-    if low <= value <= high:
+    value = min(high, max(low, ui_state.custom[self.key] + step))
+    if value != ui_state.custom[self.key]:
       ui_state.set_custom(self.key, value)
 
   def _render(self, rect):
@@ -38,7 +72,8 @@ class DisplayValue(ItemAction):
     if self.key == "ParamBrightness":
       text = f"{value:+d}"
     else:
-      text = (f"{value * 10} s" if self.key == "ParamAutoScreenOff" else f"{value} min") if value else tr("Off")
+      seconds = value * 10 if self.key == "ParamAutoScreenOff" else value
+      text = tr("{} s").format(seconds) if seconds else tr("Off")
     gui_label(rl.Rectangle(rect.x + 150, y, rect.width - 300, BUTTON_HEIGHT), text, 44, font_weight=FontWeight.MEDIUM,
               color=rl.WHITE, alignment=TextAlignment.CENTER)
 
@@ -67,14 +102,15 @@ class CustomSettingsLayout(Widget):
       toggle("kegmanBattery", tr_noop("Battery voltage in sidebar"),
              tr_noop("The gauge shows the input voltage independently of the HUD. The fill follows voltage.")),
       toggle("kegmanGPS", tr_noop("GPS accuracy and altitude"),
-             tr_noop("Show horizontal accuracy and altitude separately. A dash indicates an unavailable measurement.")),
+             tr_noop("Show GPS source, accuracy and altitude. QCOM may show unitless VDOP instead of horizontal accuracy.")),
       toggle("kegmanAngle", tr_noop("Steering wheel angle"),
              tr_noop("The angle turns orange beyond 30 degrees and red beyond 55 degrees in either direction.")),
       toggle("kegmanDistance", tr_noop("Lead vehicle distance"),
              tr_noop("Show lead distance next to the camera estimate. The lead distance changes color below 15 m and 5 m.")),
       toggle("kegmanSpeed", tr_noop("Lead vehicle relative speed"),
              tr_noop("A negative speed means the gap is closing.")),
-      toggle("kegmanLag", tr_noop("UI frame time"), tr_noop("Time between display frames in milliseconds.")),
+      toggle("kegmanLag", tr_noop("UI frame time and car data lag"),
+             tr_noop("Display frame interval and vehicle data processing lag in milliseconds.")),
       toggle("kegmanEngine", tr_noop("Engine RPM and gear"),
              tr_noop("Show measured engine speed and gear. EV appears only on identified electric vehicles.")),
       toggle("tpms", tr_noop("Tire pressure"),
@@ -103,7 +139,10 @@ class CustomSettingsLayout(Widget):
       ListItem(lambda: tr("Shutdown after driving"),
                description=lambda: tr("After driving above 36 km/h, the timer starts at ignition off. Tap Home or open settings to cancel.") +
                                    " " + tr("Shutdown waits for updates to finish."),
-               action_item=DisplayValue("PowerOffMinutes")),
+               action_item=DisplayValue("PowerOffSeconds")),
+      ListItem(lambda: tr("Shutdown presets"),
+               description=lambda: tr("Hold + or - for 1, 3 or 5 seconds to adjust by 5, 10 or 60 seconds per step."),
+               action_item=ShutdownPresets()),
       *self._operations.items,
     ], line_separator=True))
 

@@ -1,5 +1,6 @@
 import pytest
 from opendbc.can.packer import CANPacker
+from opendbc.car.hyundai.hyundaicanfd import hkg_can_fd_checksum
 from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from opendbc.car.structs import car
 from openpilot.cereal import log
@@ -142,7 +143,7 @@ def test_canfd_camera_scc_and_ev_signals():
 
 
 @pytest.mark.parametrize(("unit", "raw", "expected"), [(0, 37, 37), (0, 255, -1), (1, 240, 34.81), (1, 255, -1),
-                                                    (2, 2, -1), (2, 3, -1), (2, 25, -1), (3, 37, -1)])
+                                                    (2, 2, -1), (2, 3, -1), (2, 25, 36.26), (2, 255, -1), (3, 37, -1)])
 def test_tpms_wire_units(unit, raw, expected):
   d = HyundaiDisplay.for_car(params())
   pack = CANPacker(d.dbc).make_can_msg
@@ -154,6 +155,33 @@ def test_unknown_gear_bits_are_not_decoded_on_other_cars():
   d = HyundaiDisplay.for_car(params(CAR.HYUNDAI_KONA_EV, HyundaiFlags.EV))
   feed(d, (882, bytes([0, 0, 0x35, 0, 0, 0, 0, 0]), 0))
   assert read(d).gearStep == -1
+
+
+def test_classic_rpm_and_gear_fallbacks():
+  d = HyundaiDisplay.for_car(params(CAR.HYUNDAI_KONA_2022, HyundaiFlags.CAMERA_SCC))
+  pack = CANPacker(d.dbc).make_can_msg
+  for name in ("EMS_366", "EMS_DCT11"):
+    feed(d, pack(name, 0, {"N": 1650}), pack("TCU12", 0, {"CUR_GR": 6}))
+    assert read(d).engineRpm == 1650 and read(d).gearStep == 6
+    feed(d, pack("TCU12", 0, {"CUR_GR": 14}))
+    assert read(d).gearStep == -1
+    feed(d, valid=False)
+
+
+@pytest.mark.parametrize("alt", [False, True])
+def test_canfd_tcs_lamp_and_forward_gear(alt):
+  flags = HyundaiFlags.CANFD | (HyundaiFlags.CANFD_ALT_GEARS if alt else 0)
+  d = HyundaiDisplay.for_car(params(CAR.HYUNDAI_TUCSON_4TH_GEN, flags))
+  pack = CANPacker(d.dbc).make_can_msg
+  address, raw, bus = pack("GEAR_ALT" if alt else "GEAR", 0, {"GEAR": 5})
+  data = bytearray(raw)
+  data[8 if alt else 18] = 4 << (4 if alt else 2)
+  data[:2] = hkg_can_fd_checksum(address, None, data).to_bytes(2, "little")
+  feed(d, (address, data, bus), pack("TCS", 0, {"NEW_SIGNAL_2": 1, "DriverBraking": 0}))
+  assert read(d).gearStep == 4 and read(d).brakeLight == 1
+  feed(d, pack("TCS", 0, {"NEW_SIGNAL_2": 0, "DriverBraking": 1}))
+  assert read(d).brakeLight == 0
+  assert read(d, NOW + SIGNAL_TTL).brakeLight == read(d, NOW + SIGNAL_TTL).gearStep == -1
 
 
 @pytest.mark.parametrize(("platform", "flags", "msg", "maximum"), [

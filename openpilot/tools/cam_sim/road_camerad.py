@@ -9,17 +9,14 @@ class RoadFrameGenerator:
 
     yy, xx = np.indices((height, width), dtype=np.int32)
     horizon = int(height * 0.42)
-    self.sky_mask = yy < horizon
-    self.road_mask = ~self.sky_mask
+    self.horizon = horizon
 
     center = width // 2
     lower = np.maximum(1, yy - horizon)
     road_scale = np.maximum(1, height - horizon)
     half_width = (lower * width) // (road_scale * 2) + width // 12
 
-    self.left_edge = center - half_width
-    self.right_edge = center + half_width
-    self.road_region = self.road_mask & (xx >= self.left_edge) & (xx <= self.right_edge)
+    self.road_region = (yy >= horizon) & (np.abs(xx - center) <= half_width)
 
     lane_width = np.maximum(3, lower // 42)
     lane_offset = np.maximum(8, lower // 5)
@@ -34,8 +31,8 @@ class RoadFrameGenerator:
 
   def frame(self, frame_id: int) -> bytes:
     y = np.empty((self.height, self.width), dtype=np.uint8)
-    y[self.sky_mask] = 108
-    y[self.road_mask] = 56
+    y[:self.horizon] = 108
+    y[self.horizon:] = 56
     y[self.road_region] = 82
 
     y[self.left_lane] = 226

@@ -4,8 +4,8 @@ from dataclasses import dataclass
 import raylib_nb as rl
 
 from openpilot.common.constants import CV
-from openpilot.selfdrive.ui.custom import display_gear, gps_values, scc_status
-from openpilot.selfdrive.ui.onroad.lead_tracking import Target, radar_healthy, track_leads
+from openpilot.selfdrive.ui.custom import display_gear, gps_values, gps_vdop, scc_status
+from openpilot.selfdrive.ui.onroad.lead_tracking import Target, model_distance, radar_healthy, track_leads
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -83,11 +83,21 @@ def _metrics():
       yield _processor("GPU", device.gpuTempC, [device.gpuUsagePercent])
   if settings["kegmanGPS"] or defaults:
     for service in ("gpsLocationExternal", "gpsLocation"):
-      accuracy, altitude = gps_values(_fresh(service))
-      if accuracy is not None or altitude is not None:
-        yield Measure("GPS / ALT", _distance(accuracy) if accuracy is not None else "--", _threshold(accuracy or 0., 2, 5),
-                      _distance(altitude) if altitude is not None else "--")
-        break
+      fix = _fresh(service)
+      if fix is None or not fix.hasFix:
+        continue
+      accuracy, altitude = gps_values(fix)
+      vdop = gps_vdop(fix)
+      source = "QCOM" if str(fix.source) == "qcomdiag" else "EXT" if service == "gpsLocationExternal" else "GPS"
+      if accuracy is None and vdop is not None:
+        label, value = "VDOP", f"{vdop:.2f}"
+      else:
+        label, value = "ACC", _distance(accuracy) if accuracy is not None else "--"
+      yield Measure(f"{source} {label} / ALT", value, _threshold(accuracy or 0., 2, 5),
+                    _distance(altitude) if altitude is not None else "--")
+      break
+    else:
+      yield Measure("GPS / ALT", tr("No fix"), LABEL, "--")
   if settings["kegmanAngle"] or defaults:
     state = _fresh("carState")
     if state is not None and math.isfinite(state.steeringAngleDeg):
@@ -102,22 +112,27 @@ def _metrics():
       distance = lead.dRel if lead is not None and 0 < lead.dRel < math.inf else None
       estimate = None
       if prediction is not None and prediction.prob > .1 and prediction.x and 0 < prediction.x[0] < math.inf:
-        estimate = prediction.x[0]
+        corrected = model_distance(prediction.x[0])
+        estimate = corrected if corrected > 0 else None
       if distance is not None or estimate is not None:
         color = _threshold(-distance, -15, -5) if distance is not None else LABEL
         yield Measure("DIST / MODEL", _distance(distance) if distance is not None else "--", color,
                       _distance(estimate) if estimate is not None else "--")
     if settings["kegmanSpeed"] and lead is not None and math.isfinite(lead.vRel):
       yield Measure("REL SPEED", _speed(lead.vRel), _threshold(-lead.vRel, 0, 5))
-  if settings["kegmanEngine"] and (display := ui_state.vehicle_display()) is not None:
-    gear = display_gear(_fresh("carState"), display.gearStep)
-    rpm = display.engineRpm
-    if display.electric:
+  if settings["kegmanEngine"]:
+    display = ui_state.vehicle_display()
+    gear = display_gear(_fresh("carState"), display.gearStep if display is not None else -1)
+    rpm = display.engineRpm if display is not None else -1
+    if display is not None and display.electric:
       yield Measure("MOTOR / GEAR", "EV", LANES["RIGHT"], gear, LANES["LEFT"])
     elif rpm >= 0 or gear != "--":
       yield Measure("RPM / GEAR", f"{rpm:.0f}" if rpm >= 0 else "--", _threshold(rpm, 2000, 3000), gear, LANES["LEFT"])
   if settings["kegmanLag"] or defaults:
-    yield Measure("UI FRAME", f"{rl.get_frame_time() * 1000:.1f} ms", rl.WHITE)
+    state = _fresh("carState")
+    lag = state.cumLagMs if state is not None and math.isfinite(state.cumLagMs) else None
+    color = LABEL if lag is None else LANES["RIGHT"] if lag < 10 else HIGH if lag > 100 else rl.WHITE
+    yield Measure("UI / CAR LAG (ms)", f"{rl.get_frame_time() * 1000:.1f}", rl.WHITE, f"{lag:.1f}" if lag is not None else "--", color)
 
 
 def _text(text, x, y, width, size, color):
@@ -131,6 +146,13 @@ def _text(text, x, y, width, size, color):
 
 def draw_no_camera(rect):
   _text(tr("Camera feed unavailable"), rect.x, rect.y + rect.height / 2 - 30, rect.width, 52, rl.WHITE)
+
+
+def draw_camera_fallback(rect, wide):
+  label = tr("Wide camera only") if wide else tr("Narrow camera only")
+  x, y = rect.x + (rect.width - 410) / 2, rect.y + rect.height - 246
+  rl.draw_rectangle_rounded(rl.Rectangle(x, y, 410, 55), .3, 10, BACKGROUND)
+  _text(label, x + 10, y + 8, 390, 34, CAUTION)
 
 
 def _draw_tires(rect, display):
@@ -180,7 +202,12 @@ def _draw_trace(rect, display):
     state = _fresh("carState")
     steering = f"{state.steeringAngleDeg:.1f}" if state is not None and math.isfinite(state.steeringAngleDeg) else "--"
     main = str(int(state.cruiseState.available)) if state is not None else "--"
-    lines = (f"{display.trace1}   RADAR {count}", f"SA {steering}   MAIN {main}   {display.trace2}", display.trace3)
+    drive, pandas = _fresh("selfdriveState"), _fresh("pandaStates")
+    mode = str(drive.state) if drive is not None else "--"
+    allowed = str(int(pandas[0].controlsAllowed)) if pandas else "--"
+    cancel = str(int(any(str(b.type) == "cancel" and b.pressed for b in state.buttonEvents))) if state is not None else "--"
+    lines = (f"{display.trace1}   RADAR {count}", f"SA {steering}   MAIN {main}   {display.trace2}",
+             f"OP {mode}   CA {allowed}   CANCEL {cancel}   {display.trace3}")
   else:
     params = _fresh("carParams")
     name = params.carFingerprint if params is not None else "--"

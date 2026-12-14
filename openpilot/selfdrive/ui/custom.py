@@ -9,31 +9,53 @@ TOGGLES = {
   "tpms": True, "kegmanEngine": False, "ShowDebugMessage": False, "BrakeLights": True, "StockSccDisplay": True,
   "PedalColors": True, "ParamScreenOffAfterFade": True,
 }
-# default, minimum, maximum. Use minutes explicitly, never reinterpret a legacy seconds timer.
+# Default, minimum, maximum. Screen fade uses 10-second steps.
 RANGES = {
   "ParamBrightness": (-12, -20, 5),
   "ParamAutoScreenOff": (8, 0, 120),
-  "PowerOffMinutes": (0, 0, 60),
+  "PowerOffSeconds": (0, 0, 3600),
 }
 
 
+def _migrate_settings(raw) -> dict:
+  values = raw.copy() if isinstance(raw, dict) else {}
+  # Only migrate known UI keys. Preserve unrelated settings, including explicit zeroes.
+  for old, new in (("kegmanGPU", "kegmanGPS"), ("ParamDebug", "ShowDebugMessage")):
+    if old in values:
+      values.setdefault(new, values.pop(old))
+  # Previous master used minutes. The original fork used seconds despite its UI label.
+  for old, scale in (("PowerOffMinutes", 60), ("ParamPowerOff", 1)):
+    if old in values:
+      value = values.pop(old)
+      values.setdefault("PowerOffSeconds", _bounded_int(value, 0, 0, 60) * scale)
+  return values
+
+
+def _bounded_int(value, default, low, high):
+  try:
+    number = int(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else default
+  except (TypeError, ValueError, OverflowError):
+    return default
+  return number if low <= number <= high else default
+
+
+def updated_settings(raw, key: str, value: int | bool) -> dict:
+  values = _migrate_settings(raw)
+  values[key] = value
+  return values
+
+
 def display_settings(raw) -> dict[str, int | bool]:
-  values = raw if isinstance(raw, dict) else {}
+  values = _migrate_settings(raw)
   result: dict[str, int | bool] = {}
   for key, default in TOGGLES.items():
-    alias = {"kegmanGPS": "kegmanGPU", "ShowDebugMessage": "ParamDebug"}.get(key, key)
-    value = values.get(key, values.get(alias, default))
+    value = values.get(key, default)
     if isinstance(value, str):
       text = value.strip().lower()
       value = True if text in ("1", "true", "on", "yes") else False if text in ("0", "false", "off", "no", "") else default
     result[key] = bool(value) if isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)) else default
   for key, (default, low, high) in RANGES.items():
-    value = values.get(key, default)
-    try:
-      number = int(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else default
-    except (TypeError, ValueError, OverflowError):
-      number = default
-    result[key] = number if low <= number <= high else default
+    result[key] = _bounded_int(values.get(key), default, low, high)
   return result
 
 
@@ -72,6 +94,24 @@ def gps_values(fix) -> tuple[float | None, float | None]:
   return accuracy, altitude
 
 
+def gps_vdop(fix) -> float | None:
+  if fix is not None and fix.hasFix and str(fix.source) == "qcomdiag" and 0 < fix.verticalAccuracy < 500:
+    return fix.verticalAccuracy
+  return None
+
+
+def shutdown_step(held: float) -> int:
+  return 60 if held >= 5 else 10 if held >= 3 else 5 if held >= 1 else 1
+
+
+def recording_active(sm, started_frame: int) -> bool:
+  key = "managerState"
+  if not (sm.valid[key] and sm.alive[key] and sm.recv_frame[key] > started_frame):
+    return False
+  running = {p.name for p in sm[key].processes if p.running and p.shouldBeRunning}
+  return {"loggerd", "micd"} <= running
+
+
 def fill_ui_settings(info, settings):
   for key in TOGGLES:
     if key.startswith("kegman"):
@@ -86,7 +126,7 @@ def fill_ui_settings(info, settings):
   info.dualCameraView = bool(settings["DUAL_CAMERA_VIEW"])
   info.pedalColors = bool(settings["PedalColors"])
   info.screenOffAfterFade = bool(settings["ParamScreenOffAfterFade"])
-  info.powerOffMinutes = int(settings["PowerOffMinutes"])
+  info.powerOffSeconds = int(settings["PowerOffSeconds"])
 
 
 def adjusted_brightness(base: float, offset: int) -> float:
@@ -140,28 +180,32 @@ class OffroadTimer:
     self.remaining: int | None = None
     self.duration = 0
     self._cancelled = False
+    self._parked = False
 
   def cancel(self):
     if self.armed:
+      driving_trip = not self._parked
       self.disarm()
-      self._cancelled = True
+      self._cancelled = driving_trip
 
-  def update(self, now: float, minutes: int, *, ignition: bool, driving: bool, confirmed_offroad: bool,
+  def update(self, now: float, seconds: int, *, ignition: bool, driving: bool, confirmed_offroad: bool,
              allow_shutdown: bool = True) -> bool:
-    if not ignition:
-      self._cancelled = False
-    if minutes <= 0:
+    if seconds <= 0:
       self.disarm()
-    elif self._cancelled:
-      return False
     elif ignition:
-      self.armed |= driving
+      if self._parked:
+        self.disarm()
+      if not self._cancelled:
+        self.armed |= driving
       self.deadline = self.remaining = None
     elif not confirmed_offroad:
       self.deadline = self.remaining = None
-    elif self.armed:
+    else:
+      self._parked = True
+      if not self.armed:
+        return False
       if self.deadline is None:
-        self.duration = minutes * 60
+        self.duration = seconds
         self.deadline = now + self.duration
       self.remaining = max(0, math.ceil(self.deadline - now))
       if not self.remaining and allow_shutdown:

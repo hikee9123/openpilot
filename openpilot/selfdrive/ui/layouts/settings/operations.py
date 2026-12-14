@@ -22,6 +22,10 @@ STATUS = {
   "current": tr_noop("Already up to date"),
   "synced": tr_noop("Remote refs synced"),
   "requested": tr_noop("Download requested"),
+  "checking...": tr_noop("Checking for updates"),
+  "downloading...": tr_noop("Downloading update"),
+  "finalizing update...": tr_noop("Preparing installation"),
+  "stalled": tr_noop("Long update. Check Software"),
   "pending": tr_noop("Install in Software"),
   "failed": tr_noop("Update failed"),
   "timeout": tr_noop("Git timed out"),
@@ -52,6 +56,9 @@ def request_download():
     if proc.name == "updated" and proc.running and proc.shouldBeRunning and proc.pid > 1:
       # Reject a stale managerState PID before sending the standard download signal.
       if Path(f"/proc/{proc.pid}/cmdline").read_bytes().split(b"\0")[0] == b"openpilot.system.updated.updated":
+        if not offroad() or ui_state.params.get_bool("DisableUpdates"):
+          raise GitError("disabled")
+        ui_state.git_monitor.before_request(time.monotonic())
         os.kill(proc.pid, signal.SIGHUP)
         return
   raise GitError("disabled")
@@ -63,20 +70,14 @@ class Operations:
     self.params = ui_state.params
     self.busy = False
     self.prompt = None
-    self.requested_at = 0.
     self.next_refresh = 0.
-    self.status = self.params.get("CustomGitUpdateStatus") or "idle"
-    if self.status in ("running", "requested"):
-      self.status = "interrupted"
-    if self.status == "pending" and not self.params.get_bool("UpdateAvailable"):
-      self.status = "idle"
-    self.error = self.params.get("CustomGitUpdateError") or ""
+    self.monitor = ui_state.git_monitor
     self.record = toggle_item(lambda: tr("Enable logging"),
                               lambda: tr("Save drives, camera recordings and boot logs. Existing uploads, diagnostic logs and live streams are unaffected."),
-                              self.params.get("EnableLogging") is not False, lambda value: self.save("EnableLogging", value), enabled=self.editable)
+                              self.params.get("EnableLogging") is not False, lambda value: self.save("EnableLogging", value), enabled=offroad)
     self.ota = toggle_item(lambda: tr("Disable OTA updates"),
                            lambda: tr("Applies when the updater next starts. Re-enable OTA before requesting a download."),
-                           self.params.get_bool("DisableUpdates"), lambda value: self.save("DisableUpdates", value), enabled=self.editable)
+                           self.params.get_bool("DisableUpdates"), lambda value: self.save("DisableUpdates", value), enabled=offroad)
     self.items = [
       self.record, self.ota,
       button_item(lambda: tr("Sync remote branches"), lambda: tr("SYNC"),
@@ -87,17 +88,16 @@ class Operations:
                   lambda: self.confirm(True), enabled=lambda: not PC and self.editable() and not self.ota.action_item.get_state()),
       text_item(lambda: tr("Git status"), self.status_text,
                 description=lambda: tr("Turn ignition off to change recording or update settings. Tap for the latest result.") + " " +
-                                    tr(STATUS.get(self.error or self.status, STATUS["idle"]))),
+                                    self.status_text()),
     ]
 
   def editable(self):
-    return not self.busy and self.status != "requested" and offroad() and self.params.get("UpdaterState") in (None, "idle")
+    return (not self.busy and self.monitor.status not in ("requested", "stalled") and offroad()
+            and self.params.get("UpdaterState") in (None, "idle") and not self.params.get_bool("UpdateAvailable"))
 
   def save(self, key, value):
-    if self.editable():
+    if offroad():
       self.params.put_bool(key, value, block=True)
-    else:
-      self.result("failed", "offroad")
     self.next_refresh = 0.
 
   def refresh(self):
@@ -111,29 +111,16 @@ class Operations:
     self.next_refresh = time.monotonic() + 1.
     self.record.action_item.set_state(self.params.get("EnableLogging") is not False)
     self.ota.action_item.set_state(self.params.get_bool("DisableUpdates"))
-    if self.status == "requested" and not self.busy:
-      if self.params.get_bool("UpdateAvailable"):
-        self.result("pending")
-      elif not offroad():
-        self.result("interrupted")
-      elif self.params.get("UpdaterState") in (None, "idle"):
-        elapsed = time.monotonic() - self.requested_at
-        if self.params.get("UpdateFailedCount") and elapsed > 5:
-          self.result("failed", "failed")
-        elif elapsed > 120:
-          self.result("failed", "timeout")
 
   def status_text(self):
     if self.busy:
       return tr(STATUS["running"])
-    return tr(STATUS.get(self.error or self.status, STATUS["idle"]))
+    if self.monitor.status == "requested" and self.monitor.phase != "idle":
+      return tr(STATUS.get(self.monitor.phase, STATUS["requested"]))
+    return tr(STATUS.get(self.monitor.error or self.monitor.status, STATUS["idle"]))
 
   def result(self, status, error=""):
-    self.status, self.error = status, error
-    if status == "requested":
-      self.requested_at = time.monotonic()
-    self.params.put("CustomGitUpdateStatus", status, block=True)
-    self.params.put("CustomGitUpdateError", error, block=True)
+    self.monitor.result(status, error)
     if error:
       cloudlog.warning(f"Custom Git operation failed: {error}")
     else:

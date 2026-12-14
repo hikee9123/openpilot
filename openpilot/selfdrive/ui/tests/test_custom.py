@@ -2,7 +2,7 @@ import math
 
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
-from openpilot.selfdrive.ui.custom import DisplayFade, OffroadTimer, display_settings, fill_ui_settings
+from openpilot.selfdrive.ui.custom import DisplayFade, OffroadTimer, display_settings, fill_ui_settings, updated_settings
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target, classify, track_leads
 
 
@@ -11,7 +11,7 @@ def test_legacy_settings():
                                "ParamPowerOff": 15, "ParamAutoEngage": 60, "DUAL_CAMERA_VIEW": 1})
   assert settings["kegmanGPS"] and not settings["kegmanCPU"] and settings["DUAL_CAMERA_VIEW"]
   assert settings["ParamBrightness"] == -12
-  assert settings["PowerOffMinutes"] == 0
+  assert settings["PowerOffSeconds"] == 15
   assert "ParamAutoEngage" not in settings
   assert not display_settings({"kegmanGPU": True, "kegmanGPS": False})["kegmanGPS"]
 
@@ -20,20 +20,37 @@ def test_invalid_settings():
   defaults = display_settings(None)
   assert display_settings(["wrong"]) == defaults
   assert display_settings({"PowerOffMinutes": 1.5}) == defaults
+  for value in (True, -1, 3601, 0.5, "invalid", None):
+    assert display_settings({"PowerOffSeconds": value, "PowerOffMinutes": 2}) == defaults
   assert display_settings({"ParamBrightness": math.inf, "ParamAutoScreenOff": -1, "PowerOffMinutes": 10000,
                            "ShowCarTracking": "invalid", "kegman": {}, "kegmanGPU": []}) == defaults
+
+
+def test_shutdown_settings_migration():
+  raw = {"PowerOffMinutes": "2", "ParamPowerOff": 15, "unrelated": 42, "kegmanGPU": 1, "ParamDebug": True}
+  assert display_settings(raw)["PowerOffSeconds"] == 120
+  assert display_settings({"PowerOffMinutes": 60})["PowerOffSeconds"] == 3600
+  assert display_settings({"PowerOffMinutes": 61})["PowerOffSeconds"] == 0
+  assert display_settings({"ParamPowerOff": 61})["PowerOffSeconds"] == 0
+  assert display_settings({"ParamPowerOff": "15"})["PowerOffSeconds"] == 15
+  assert display_settings({**raw, "PowerOffSeconds": 0})["PowerOffSeconds"] == 0
+  saved = updated_settings(raw, "kegmanGPS", False)
+  assert saved == {"PowerOffSeconds": 120, "unrelated": 42, "kegmanGPS": False, "ShowDebugMessage": True}
+  assert updated_settings(saved, "PowerOffSeconds", 17) == {**saved, "PowerOffSeconds": 17}
+  assert updated_settings(raw, "PowerOffSeconds", 0)["PowerOffSeconds"] == 0
+  assert "PowerOffSeconds" not in raw
 
 
 def test_ui_message():
   assert SERVICE_LIST["uICustom"].frequency == 1
   msg = log.Event.new_message(valid=True)
-  settings = display_settings({"ShowCarTracking": True, "ParamBrightness": -20, "PowerOffMinutes": 32, "kegmanGPS": 1})
+  settings = display_settings({"ShowCarTracking": True, "ParamBrightness": -20, "PowerOffSeconds": 32, "kegmanGPS": 1})
   fill_ui_settings(msg.init("uICustom").userInterface, settings)
   with log.Event.from_bytes(msg.to_bytes()) as event:
     assert event.which() == "uICustom"
     info = event.uICustom.userInterface
     assert info.showCarTracking == info.kegmanGPS == 1
-    assert info.brightness == -20 and info.powerOffMinutes == 32
+    assert info.brightness == -20 and info.powerOffSeconds == 32
     assert not event.uICustom._has("reserved")
 
 
@@ -47,14 +64,27 @@ def test_fade_and_wake():
   assert fade.update(121, False, False, False) == .1
 
 
+def test_shutdown_seconds_boundaries():
+  for seconds in (1, 15, 59, 60, 61, 3600):
+    timer = OffroadTimer()
+    timer.update(0, seconds, ignition=True, driving=True, confirmed_offroad=False)
+    parked = {"ignition": False, "driving": False, "confirmed_offroad": True}
+    assert not timer.update(10, seconds, **parked)
+    assert timer.duration == timer.remaining == seconds
+    assert not timer.update(10 + seconds - .01, seconds, **parked)
+    assert timer.remaining == 1
+    assert timer.update(10 + seconds, seconds, **parked)
+    assert not timer.update(11 + seconds, seconds, **parked)
+
+
 def test_shutdown_only_after_drive_and_continuous_offroad():
   timer = OffroadTimer()
 
   def parked(now, confirmed=True):
-    return timer.update(now, 2, ignition=False, driving=False, confirmed_offroad=confirmed)
+    return timer.update(now, 120, ignition=False, driving=False, confirmed_offroad=confirmed)
 
   assert not parked(0) and not parked(120) and timer.remaining is None
-  assert not timer.update(121, 2, ignition=True, driving=True, confirmed_offroad=False)
+  assert not timer.update(121, 120, ignition=True, driving=True, confirmed_offroad=False)
   assert not parked(122) and timer.remaining == 120
   assert not parked(241) and timer.remaining == 1
   assert not parked(242, False) and timer.remaining is None
@@ -128,7 +158,7 @@ def test_old_boolean_spellings_and_display_defaults():
   assert settings["ShowCarTracking"] and settings["kegmanGPS"]
   assert not any(settings[key] for key in ("kegman", "kegmanCPU", "kegmanBattery"))
   assert settings["ParamBrightness"] == -12 and settings["ParamAutoScreenOff"] == 8
-  assert not settings["PowerOffMinutes"]
+  assert not settings["PowerOffSeconds"]
 
 
 def test_fallback_for_empty_lane_and_radar_faults():
@@ -347,3 +377,116 @@ def test_projection_requires_current_camera_calibration():
   c.rpyCalib = [math.inf, 0., 0.]
   assert not projection_ready(c, False)
   assert not projection_ready(None, False)
+
+
+def test_shutdown_trip_boundaries():
+  running = {"ignition": True, "driving": True, "confirmed_offroad": False}
+  parked = {"ignition": False, "driving": False, "confirmed_offroad": True}
+  timer = OffroadTimer()
+  timer.update(0, 15, **running)
+  timer.cancel()
+  timer.update(1, 15, **{**parked, "confirmed_offroad": False})
+  timer.update(2, 15, **running)
+  assert not timer.armed
+  timer.update(3, 15, **parked)
+  timer.update(4, 15, **running)
+  timer.update(5, 15, **parked)
+  assert timer.remaining == 15
+  timer.update(6, 15, **{**running, "driving": False})
+  timer.update(7, 15, **parked)
+  assert not timer.armed and timer.remaining is None
+  assert not timer.update(22, 15, **parked)
+  timer.update(23, 15, **running)
+  timer.update(24, 15, **parked)
+  timer.cancel()
+  timer.update(25, 15, **running)
+  assert timer.armed
+
+
+def test_incompatible_observations_are_not_fused():
+  model = make_model()
+  model.laneLines = [{"x": [0., 80.], "y": [y, y]} for y in (-5.1, -1.7, 1.7, 5.1)]
+  model.laneLineProbs = [.95] * 4
+  tracks = log.Event.new_message().init("radarTracks")
+  tracks.points = [{"dRel": 30., "yRel": 0., "vRel": -20., "trackId": 7}]
+  assert track_leads(model, tracks)["EGO"].source == "CAMERA"
+  model.leadsV3[0].y = [1.55]
+  tracks.points[0].yRel = -2.8
+  tracks.points[0].vRel = -3.
+  result = track_leads(model, tracks)
+  assert result["EGO"].source == "CAMERA" and result["RIGHT"].source == "RADAR"
+
+
+def test_duplicate_after_clear_and_reconnect():
+  from unittest.mock import Mock
+  from openpilot.selfdrive.ui.onroad.road_feed import RoadFeed
+
+  feed = RoadFeed()
+  client = Mock(frame_id=10, timestamp_sof=100, num_buffers=4)
+  assert feed.poll(client, 0.) is not None
+  feed.clear()
+  assert feed.poll(client, 1.) is None
+  client.frame_id, client.timestamp_sof = 9, 90
+  assert feed.poll(client, 1.1) is None
+  client.frame_id, client.timestamp_sof = 0, 110
+  assert feed.poll(client, 1.2) is not None
+
+
+def test_camera_fallback_and_recovery():
+  from openpilot.selfdrive.ui.onroad.road_feed import prefer_wide, select_wide
+
+  frame = object()
+  assert select_wide(None, frame, False)
+  assert not select_wide(frame, None, True)
+  assert not select_wide(frame, frame, False)
+  assert select_wide(frame, frame, True)
+  assert not select_wide(None, None, True)
+  assert prefer_wide(True, 4., False)
+  assert prefer_wide(True, 8., True)
+  assert not prefer_wide(True, 8., False)
+  assert not prefer_wide(True, 11., True)
+  assert not prefer_wide(False, 4., True)
+
+
+def test_hold_adjustment_and_distance_origin():
+  from openpilot.selfdrive.ui.custom import shutdown_step
+  from openpilot.selfdrive.ui.onroad.lead_tracking import model_distance
+
+  assert [shutdown_step(s) for s in (0, .99, 1, 2.99, 3, 4.99, 5, 10)] == [1, 1, 5, 5, 10, 10, 60, 60]
+  model = make_model()
+  estimate = model_distance(model.leadsV3[0].x[0])
+  assert math.isclose(estimate, 30., abs_tol=.001) and estimate == track_leads(model)["EGO"].distance
+
+
+def test_qcom_dilution_is_not_distance():
+  from openpilot.selfdrive.ui.custom import gps_values, gps_vdop
+
+  gps = log.Event.new_message().init("gpsLocation")
+  gps.hasFix, gps.source, gps.verticalAccuracy, gps.altitude = True, "qcomdiag", 1.5, 25.
+  assert gps_vdop(gps) == 1.5 and gps_values(gps) == (None, 25.)
+  gps.source = "ublox"
+  assert gps_vdop(gps) is None
+  gps.source = "qcomdiag"
+  for invalid in (0, 500, math.nan):
+    gps.verticalAccuracy = invalid
+    assert gps_vdop(gps) is None
+
+
+def test_audio_indicator_needs_current_recorders():
+  from openpilot.selfdrive.ui.custom import recording_active
+
+  class FakeSM(dict):
+    valid = {"managerState": True}
+    alive = {"managerState": True}
+    recv_frame = {"managerState": 4}
+
+  manager = log.Event.new_message().init("managerState")
+  sm = FakeSM(managerState=manager)
+  manager.processes = [{"name": name, "running": True, "shouldBeRunning": True} for name in ("loggerd", "micd")]
+  assert recording_active(sm, 3)
+  assert not recording_active(sm, 4)
+  manager.processes[0].running = False
+  assert not recording_active(sm, 3)
+  manager.processes[0].running = True
+  manager.processes[1].shouldBeRunning = False
+  assert not recording_active(sm, 3)

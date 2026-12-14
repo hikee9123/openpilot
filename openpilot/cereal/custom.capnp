@@ -46,9 +46,10 @@ struct UICustom @0xda96579883444c35 {
     dualCameraView @17 :Bool;
     pedalColors @18 :Bool;
     screenOffAfterFade @19 :Bool;
-    powerOffMinutes @20 :UInt16;
+    reserved20 @20 :UInt16;  # Retired minute field. Never decode old values as seconds.
     brakeLights @21 :Bool;
     stockSccDisplay @22 :Bool;
+    powerOffSeconds @23 :UInt16;
   }
 }
 

@@ -101,12 +101,12 @@ class Sidebar(Widget):
 
   def _update_state(self):
     sm = ui_state.sm
+    self._recording_audio = ui_state.recording_audio
     if not sm.updated['deviceState']:
       return
 
     device_state = sm['deviceState']
 
-    self._recording_audio = ui_state.recording_audio
     self._update_network_status(device_state)
     self._update_temperature_status(device_state)
     self._update_connection_status(device_state)
@@ -145,9 +145,11 @@ class Sidebar(Widget):
       if self._on_settings_click:
         self._on_settings_click()
     elif rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), HOME_BTN):
-      ui_state.power_timer.cancel()
-      if ui_state.started and self._on_flag_click:
-        self._on_flag_click()
+      if ui_state.started:
+        if self._on_flag_click:
+          self._on_flag_click()
+      else:
+        ui_state.power_timer.cancel()
     elif self._recording_audio and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._mic_indicator_rect):
       if self._open_settings_callback:
         self._open_settings_callback()
@@ -233,7 +235,7 @@ class Sidebar(Widget):
 
     seconds = ui_state.power_timer.remaining
     if seconds is not None:
-      text = f"OFF  {seconds // 60:02d}:{seconds % 60:02d}" if seconds else tr("Waiting")
+      text = tr("OFF  {} s").format(seconds) if seconds else tr("Waiting")
       color = Colors.DANGER if 0 < seconds <= 5 else Colors.WARNING if not seconds else Colors.WHITE
       text_width = measure_text_cached(self._font_bold, text, 35).x
       rl.draw_text_ex(self._font_bold, text, rl.Vector2(rect.x + (rect.width - text_width) / 2, rect.y + 806), 35, 0, color)

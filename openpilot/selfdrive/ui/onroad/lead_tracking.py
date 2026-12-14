@@ -5,6 +5,11 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 RADAR_TO_CAMERA = 1.52  # m, same origin shift as radard
+MAX_SPEED_DIFFERENCE = 5.  # m/s, display association only
+
+
+def model_distance(x: float) -> float:
+  return x - RADAR_TO_CAMERA
 
 
 @dataclass(frozen=True)
@@ -64,7 +69,7 @@ def track_leads(model, tracks=None, radar_state=None, ego_speed=None) -> dict[st
     ego_speed = model.velocity.x[0]
   for lead in model.leadsV3:
     if lead.prob >= .35 and lead.x and lead.y and lead.v and ego_speed is not None:
-      target = Target(lead.x[0] - RADAR_TO_CAMERA, -lead.y[0], lead.v[0] - ego_speed, "CAMERA", lead.prob)
+      target = Target(model_distance(lead.x[0]), -lead.y[0], lead.v[0] - ego_speed, "CAMERA", lead.prob)
       if target.valid():
         camera.append(target)
 
@@ -80,11 +85,15 @@ def track_leads(model, tracks=None, radar_state=None, ego_speed=None) -> dict[st
   # Assign each radar point at most once, even if multiple model predictions describe the same lead.
   matches = []
   for i, vision in enumerate(camera):
+    lane = classify(model, vision)
+    if lane is None:
+      continue
     for j, point in enumerate(radar):
       dx, dy = abs(vision.distance - point.distance), abs(vision.lateral - point.lateral)
+      dv = abs(vision.speed - point.speed)
       limit = max(5., vision.distance * .25)
-      if dx <= limit and dy <= 1.5:
-        matches.append((dx / limit + dy / 1.5, -vision.probability, i, j))
+      if dx <= limit and dy <= 1.5 and dv <= MAX_SPEED_DIFFERENCE and classify(model, point) == lane:
+        matches.append((dx / limit + dy / 1.5 + dv / MAX_SPEED_DIFFERENCE, -vision.probability, i, j))
   used = set()
   for _, _, i, j in sorted(matches):
     if i not in used and radar[j].source == "RADAR":

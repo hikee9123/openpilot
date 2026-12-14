@@ -5,8 +5,8 @@ from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
-from openpilot.selfdrive.ui.onroad.custom_hud import draw_custom_hud, draw_no_camera, tracked_vehicles
-from openpilot.selfdrive.ui.onroad.road_feed import RoadFeed, projection_ready
+from openpilot.selfdrive.ui.onroad.custom_hud import draw_camera_fallback, draw_custom_hud, draw_no_camera, tracked_vehicles
+from openpilot.selfdrive.ui.onroad.road_feed import RoadFeed, prefer_wide, projection_ready, select_wide
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer
@@ -26,8 +26,6 @@ BORDER_COLORS = {
   UIStatus.ENGAGED: rl.Color(0x16, 0x7F, 0x40, 0xFF),  # Green for engaged state
 }
 
-WIDE_CAM_MAX_SPEED = 5.0  # m/s (11 mph)
-ROAD_CAM_MIN_SPEED = 10.0  # m/s (22 mph)
 INF_POINT = np.array([1000.0, 0.0, 0.0])
 
 
@@ -42,6 +40,8 @@ class AugmentedRoadView(CameraView):
 
     self._feeds = {stream: RoadFeed() for stream in (NARROW_ROAD_CAM, WIDE_CAM)}
     self._dual_requested = False
+    self._prefer_wide = False
+    self._fallback = False
     self._last_discovery = -1.
     self._calibration_frame = -1
     self._matrix_cache_key: tuple | None = None
@@ -78,8 +78,9 @@ class AugmentedRoadView(CameraView):
       draw_no_camera(road)
 
     targets = tracked_vehicles()
-    self.model_renderer.targets = targets if calibrated and self.device_camera is not None and self.frame is not None else {}
-    if self.frame is not None:
+    project = calibrated and self.device_camera is not None and self.frame is not None
+    self.model_renderer.targets = targets if project else {}
+    if project:
       self.model_renderer.render(road)
     rl.end_scissor_mode()
 
@@ -87,6 +88,8 @@ class AugmentedRoadView(CameraView):
     rl.begin_scissor_mode(int(full.x), int(full.y), int(full.width), int(full.height))
     self._hud_renderer.render(full)
     draw_custom_hud(full, targets)
+    if self._fallback:
+      draw_camera_fallback(full, self.stream_type == WIDE_CAM)
     self.alert_renderer.render(full)
     self.driver_state_renderer.render(full)
     rl.end_scissor_mode()
@@ -94,19 +97,16 @@ class AugmentedRoadView(CameraView):
 
   def _reset_feeds(self):
     for stream, feed in self._feeds.items():
-      feed.clear()
-      client = self._clients[stream]
-      if client.is_connected():
-        client.recv(timeout_ms=0)
+      feed.discard(self._clients[stream])
     self.frame = None
-    self._target_client = None
-    self._target_stream_type = None
-    self._switching = False
     self._matrix_cache_key = None
     self._last_discovery = -1.
 
   def _offroad_transition(self):
     self._reset_feeds()
+    self._target_client = self._target_stream_type = None
+    self._switching = False
+    self._prefer_wide = False
     self.available_streams.clear()
     self._calibration_frame = -1
     self.view_from_calib = view_frame_from_device_frame.copy()
@@ -119,34 +119,29 @@ class AugmentedRoadView(CameraView):
       self._last_discovery = now
       self.available_streams = {VisionStreamType(s) for s in self.client.available_streams(self._name, block=False)}
 
-    if not dual:
-      self._switch_stream_if_needed(sm)
-
+    # Poll both non-blocking clients so a fallback never starts with an old queued frame.
     frames = {}
     for stream, service in ((NARROW_ROAD_CAM, "narrowRoadCameraState"), (WIDE_CAM, "wideRoadCameraState")):
       feed = self._feeds[stream]
-      if not dual and stream not in (self.stream_type, self._target_stream_type):
-        feed.clear()
-        continue
       if stream in self.available_streams and sm.alive[service] and sm.valid[service] and ui_state.received_since_started(service):
         frames[stream] = feed.poll(self._clients[stream], now)
       else:
-        feed.clear()
-
-    if not dual:
-      # Preserve the single-camera speed hysteresis and switch only when the new feed has a frame.
-      if self._switching and frames.get(self._target_stream_type) is not None:
-        self._complete_switch()
-      self.frame = frames.get(self.stream_type)
-      self._new_frame = self._new_frame or self._feeds[self.stream_type].updated
-      return
+        feed.discard(self._clients[stream])
 
     narrow, wide = frames.get(NARROW_ROAD_CAM), frames.get(WIDE_CAM)
-    self._stream_type = WIDE_CAM if narrow is None and wide is not None else NARROW_ROAD_CAM
+    if self._switching:  # Explicit stream selection in the standalone camera viewer.
+      self._prefer_wide = self._target_stream_type == WIDE_CAM
+    else:
+      self._prefer_wide = prefer_wide(sm["carParams"].openpilotLongitudinalControl, sm["carState"].vEgo, self._prefer_wide)
+    use_wide = select_wide(narrow, wide, self._prefer_wide and not dual)
+    active = WIDE_CAM if use_wide else NARROW_ROAD_CAM
+    self._new_frame = self._new_frame or dual or active != self.stream_type or self._feeds[active].updated
+    self._stream_type = active
     self.client = self._clients[self.stream_type]
     self.frame = frames.get(self.stream_type)
-    self._new_frame = True
-    if narrow is None or wide is None:
+    fallback = (narrow is None or wide is None) if dual else use_wide != self._prefer_wide
+    self._fallback = self.frame is not None and fallback
+    if not dual or narrow is None or wide is None:
       return
 
     # Fit the entire wide field of view on the left. Only project onto the calibrated main image.
@@ -176,25 +171,6 @@ class AugmentedRoadView(CameraView):
                                rect.width - 2 * UI_BORDER_SIZE, rect.height - 2 * UI_BORDER_SIZE)
     rl.draw_rectangle_rounded_lines_ex(border_rect, border_roundness, 10, UI_BORDER_SIZE, border_color)
 
-  def _switch_stream_if_needed(self, sm):
-    if sm['carParams'].openpilotLongitudinalControl and WIDE_CAM in self.available_streams:
-      v_ego = sm['carState'].vEgo
-      if v_ego < WIDE_CAM_MAX_SPEED:
-        target = WIDE_CAM
-      elif v_ego > ROAD_CAM_MIN_SPEED:
-        target = NARROW_ROAD_CAM
-      else:
-        # Hysteresis zone - keep current stream
-        target = self.stream_type
-    else:
-      target = NARROW_ROAD_CAM
-
-    if self.stream_type != target:
-      self.switch_stream(target)
-    elif self._switching:
-      self._target_client = self._target_stream_type = None
-      self._switching = False
-
   def _update_calibration(self) -> bool:
     sm = ui_state.sm
     key = "extrinsicsCalibration"
@@ -218,7 +194,7 @@ class AugmentedRoadView(CameraView):
     sm = ui_state.sm
     is_wide_camera = self.stream_type == WIDE_CAM
     service = "wideRoadCameraState" if is_wide_camera else "narrowRoadCameraState"
-    camera_key = (str(sm["deviceState"].deviceType), str(sm[service].sensor)) if sm.seen[service] and sm.seen["deviceState"] else None
+    camera_key = (str(sm["deviceState"].deviceType), str(sm[service].sensor)) if sm.valid["deviceState"] and sm.alive["deviceState"] else None
     cache_key = (
       camera_key,
       sm.recv_frame['extrinsicsCalibration'],

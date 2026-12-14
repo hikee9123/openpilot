@@ -12,10 +12,9 @@ TPMS_TTL = 3_000_000_000
 
 
 def pressure_psi(raw, unit):
-  # TPMS11 transports unsigned whole bytes. Keep legacy psi/kPa, but do not
-  # guess the fractional bar encoding for UNIT 2 without a verified scale.
-  scale = {0: 1., 1: .1450377377}.get(unit)
-  if scale is None or not 0 < raw < 255:
+  # UNIT 2 encodes tenths of a bar in the KisaPilot Hyundai mapping.
+  scale = {0: 1., 1: .1450377377, 2: 1.450377377}.get(unit)
+  if scale is None or not 0 < raw < 255 or raw != int(raw):
     return None
   psi = raw * scale
   return psi if 5 <= psi <= 100 else None
@@ -42,7 +41,9 @@ class HyundaiDisplay:
       pt = buses.ECAN
       scc = buses.CAM if cp.flags & HyundaiFlags.CANFD_CAMERA_SCC else pt
       self.accelerator = "ACCELERATOR" if self.electric else "ACCELERATOR_ALT"
-      names = ["BRAKE"]
+      names = ["BRAKE", "TCS"]
+      if not self.electric and not cp.flags & HyundaiFlags.CANFD_ALT_GEARS_2:
+        names.append("GEAR_ALT" if cp.flags & HyundaiFlags.CANFD_ALT_GEARS else "GEAR")
       if self.electric or self.hybrid:
         names.append(self.accelerator)
       self.cruise_message = "SCC_CONTROL"
@@ -55,14 +56,13 @@ class HyundaiDisplay:
       if self.azera_hev:
         names.append("ELECT_GEAR")
       if not self.electric and not cp.flags & HyundaiFlags.FCEV:
-        names += ["EMS11", "EMS12"]
+        names += ["EMS11", "EMS12", "EMS_366", "EMS_DCT11", "TCU12"]
       self.cruise_message = "SCC11"
 
     messages = {pt: names}
     if self.stock_scc:
       messages.setdefault(scc, []).append(self.cruise_message)
     self.parsers = {bus: CANParser(self.dbc, [(name, 0) for name in group], bus) for bus, group in messages.items()}
-    self._addresses = set().union(*(parser.addresses for parser in self.parsers.values()))
 
   def update(self, event):
     if not event.valid:
@@ -71,8 +71,6 @@ class HyundaiDisplay:
     now = event.logMonoTime
     for frame in event.can:
       address = frame.address
-      if address not in self._addresses:
-        continue
       bus = frame.src
       parser = self.parsers.get(bus)
       if parser is None or address not in parser.addresses:
@@ -90,6 +88,13 @@ class HyundaiDisplay:
       elif msg.name == "E_EMS11" and self.azera_hev:
         values["N"] = (int.from_bytes(raw[2:4], "little") >> 2) & 0x1fff
         values["Engine_Run"] = (raw[1] >> 6) & 1
+      # KisaPilot 925e192, hyundai_canfd.dbc. Only interpret matching message layouts.
+      elif msg.name == "TCS" and address == 373 and len(raw) == 24:
+        values["BrakeLight"] = (raw[9] >> 2) & 1
+      elif msg.name == "GEAR_ALT" and address == 64 and len(raw) == 32 and values.get("GEAR") == 5:
+        values["step"] = raw[8] >> 4
+      elif msg.name == "GEAR" and address == 69 and len(raw) == 24 and values.get("GEAR") == 5:
+        values["step"] = (raw[18] >> 2) & 31
       self._data[msg.name] = (now, values)
 
   def _fresh(self, name, now, ttl=SIGNAL_TTL):
@@ -108,8 +113,8 @@ class HyundaiDisplay:
         if psi is not None:
           result["pressure" + wheel] = psi
 
-    tcs = self._fresh("TCS13", now)
-    if tcs:
+    tcs = self._fresh("TCS" if self.can_fd else "TCS13", now)
+    if "BrakeLight" in tcs:
       result["brakeLight"] = int(tcs["BrakeLight"])
     ems = self._fresh("E_EMS11", now)
     if self.can_fd:
@@ -132,12 +137,16 @@ class HyundaiDisplay:
     if gas is not None and 0 <= gas <= gas_max:
       result["gasLevel"] = gas / gas_max
 
-    rpm = ems.get("N", self._fresh("EMS11", now).get("N"))
-    if rpm is not None and 0 <= rpm < 8191:
-      result["engineRpm"] = rpm
-    gear = self._fresh("ELECT_GEAR", now).get("Elect_Gear_Step")
-    if gear:
-      result["gearStep"] = gear
+    for name in ("E_EMS11", "EMS11", "EMS_366", "EMS_DCT11"):
+      rpm = self._fresh(name, now).get("N")
+      if rpm is not None and 0 <= rpm < 8191:
+        result["engineRpm"] = rpm
+        break
+    for name, signal in (("ELECT_GEAR", "Elect_Gear_Step"), ("TCU12", "CUR_GR"), ("GEAR_ALT", "step"), ("GEAR", "step")):
+      gear = self._fresh(name, now).get(signal)
+      if gear is not None and 1 <= gear <= 8:
+        result["gearStep"] = int(gear)
+        break
 
     cruise = self._fresh(self.cruise_message, now)
     if cruise:

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.onroad.custom_hud import radar_inputs, target_color
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target
+from openpilot.selfdrive.ui.onroad.road_feed import projection_ready
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
@@ -75,7 +76,8 @@ class ModelRenderer(Widget):
     sm = ui_state.sm
 
     # Check if data is up-to-date
-    if not (ui_state.received_since_started("extrinsicsCalibration") and ui_state.received_since_started("modelV2")
+    if not (ui_state.received_since_started("extrinsicsCalibration") and sm.valid["extrinsicsCalibration"] and sm.alive["extrinsicsCalibration"]
+            and projection_ready(sm["extrinsicsCalibration"], False) and ui_state.received_since_started("modelV2")
             and sm.valid["modelV2"] and sm.alive["modelV2"]):
       return
 
