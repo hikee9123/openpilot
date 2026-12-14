@@ -1,0 +1,115 @@
+import raylib_nb as rl
+
+from openpilot.selfdrive.ui.custom import RANGES
+from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
+from openpilot.selfdrive.ui.layouts.settings.operations import Operations
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment
+from openpilot.system.ui.lib.multilang import tr, tr_noop
+from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets.label import gui_label
+from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, toggle_item
+from openpilot.system.ui.widgets.scroller_tici import Scroller
+
+
+class DisplayValue(ItemAction):
+  def __init__(self, key: str):
+    super().__init__(width=540)
+    self.key = key
+    _, low, high = RANGES[key]
+    self.minus = self._child(RepeatButton("-", lambda: self.adjust(-1), 50))
+    self.plus = self._child(RepeatButton("+", lambda: self.adjust(1), 50))
+    self.minus.set_enabled(lambda: self.enabled and ui_state.custom[key] > low)
+    self.plus.set_enabled(lambda: self.enabled and ui_state.custom[key] < high)
+    for button in (self.minus, self.plus):
+      button.set_touch_valid_callback(self._touch_valid)
+
+  def adjust(self, step):
+    _, low, high = RANGES[self.key]
+    value = ui_state.custom[self.key] + step
+    if low <= value <= high:
+      ui_state.set_custom(self.key, value)
+
+  def _render(self, rect):
+    y = rect.y + (rect.height - BUTTON_HEIGHT) / 2
+    self.minus.render(rl.Rectangle(rect.x, y, 150, BUTTON_HEIGHT))
+    self.plus.render(rl.Rectangle(rect.x + rect.width - 150, y, 150, BUTTON_HEIGHT))
+    value = ui_state.custom[self.key]
+    if self.key == "ParamBrightness":
+      text = f"{value:+d}"
+    else:
+      text = (f"{value * 10} s" if self.key == "ParamAutoScreenOff" else f"{value} min") if value else tr("Off")
+    gui_label(rl.Rectangle(rect.x + 150, y, rect.width - 300, BUTTON_HEIGHT), text, 44, font_weight=FontWeight.MEDIUM,
+              color=rl.WHITE, alignment=TextAlignment.CENTER)
+
+
+class CustomSettingsLayout(Widget):
+  def __init__(self):
+    super().__init__()
+
+    self._toggles = {}
+    self._operations = Operations()
+
+    def toggle(key, title, *description):
+      dependent = key.startswith("kegman") and key not in ("kegman", "kegmanBattery")
+      item = toggle_item(lambda: tr(title), lambda: " ".join(tr(line) for line in description), bool(ui_state.custom[key]),
+                         lambda value: ui_state.set_custom(key, value),
+                         enabled=lambda: not dependent or bool(ui_state.custom["kegman"]))
+      self._toggles[key] = item.action_item
+      return item
+
+    self._scroller = self._child(Scroller([
+      toggle("kegman", tr_noop("Kegman HUD"), tr_noop("If all HUD metrics are off, show CPU, GPU, GPS, steering angle and frame time.")),
+      toggle("kegmanCPU", tr_noop("CPU temperature and load"),
+             tr_noop("Show peak CPU temperature and the busiest core. Each value changes color independently.")),
+      toggle("kegmanGPULoad", tr_noop("GPU temperature and load"),
+             tr_noop("Show peak GPU temperature and GPU load. Each value changes color independently.")),
+      toggle("kegmanBattery", tr_noop("Battery voltage in sidebar"),
+             tr_noop("The gauge shows the input voltage independently of the HUD. The fill follows voltage.")),
+      toggle("kegmanGPS", tr_noop("GPS accuracy and altitude"),
+             tr_noop("Show horizontal accuracy and altitude separately. A dash indicates an unavailable measurement.")),
+      toggle("kegmanAngle", tr_noop("Steering wheel angle"),
+             tr_noop("The angle turns orange beyond 30 degrees and red beyond 55 degrees in either direction.")),
+      toggle("kegmanDistance", tr_noop("Lead vehicle distance"),
+             tr_noop("Show lead distance next to the camera estimate. The lead distance changes color below 15 m and 5 m.")),
+      toggle("kegmanSpeed", tr_noop("Lead vehicle relative speed"),
+             tr_noop("A negative speed means the gap is closing.")),
+      toggle("kegmanLag", tr_noop("UI frame time"), tr_noop("Time between display frames in milliseconds.")),
+      toggle("kegmanEngine", tr_noop("Engine RPM and gear"),
+             tr_noop("Show measured engine speed and gear. EV appears only on identified electric vehicles.")),
+      toggle("tpms", tr_noop("Tire pressure"),
+             tr_noop("Show the four tire pressures in psi next to the driver icon. Front tires are on the top row.")),
+      toggle("BrakeLights", tr_noop("Brake lights"),
+             tr_noop("Show red lights beside the speed unit when the vehicle reports its brake lights are on.")),
+      toggle("StockSccDisplay", tr_noop("Stock SCC distance and gap"),
+             tr_noop("Show the factory cruise distance and gap setting separately from model and radar estimates.")),
+      toggle("ShowDebugMessage", tr_noop("Vehicle trace"),
+             tr_noop("Show three lines of vehicle, signal and diagnostic data. Missing readings appear as dashes.")),
+      toggle("PedalColors", tr_noop("Pedal colors on speedometer"),
+             tr_noop("The speed turns red when braking and green when pressing the accelerator.")),
+      toggle("ShowCarTracking", tr_noop("Vehicle tracking"),
+             tr_noop("Yellow marks your lane, blue the left lane and green the right. Red marks close or rapidly approaching vehicles."),
+             tr_noop("Fused matches take priority over camera, then radar. Ties favor the nearest vehicle. Empty lanes show None.")),
+      toggle("DUAL_CAMERA_VIEW", tr_noop("Dual camera view"),
+             tr_noop("The wide view is on the left and the road overlay on the right. If a feed stops, the remaining camera fills the screen.")),
+      ListItem(lambda: tr("Brightness offset"),
+               description=lambda: tr("Each step adjusts automatic brightness by 5% while driving and parked. The minimum scale is 20%."),
+               action_item=DisplayValue("ParamBrightness")),
+      ListItem(lambda: tr("Screen fade delay"),
+               description=lambda: tr("After ignition off, the screen dims briefly before fading for one minute. Off disables automatic fading."),
+               action_item=DisplayValue("ParamAutoScreenOff")),
+      toggle("ParamScreenOffAfterFade", tr_noop("Turn screen off after fading"),
+             tr_noop("When disabled, the display stays dim. Touch the screen to wake it.")),
+      ListItem(lambda: tr("Shutdown after driving"),
+               description=lambda: tr("After driving above 36 km/h, the timer starts at ignition off. Tap Home or open settings to cancel.") +
+                                   " " + tr("Shutdown waits for updates to finish."),
+               action_item=DisplayValue("PowerOffMinutes")),
+      *self._operations.items,
+    ], line_separator=True))
+
+  def _render(self, rect):
+    self._operations.refresh()
+    for key, action in self._toggles.items():
+      if action.get_state() != ui_state.custom[key]:
+        action.set_state(bool(ui_state.custom[key]))
+    self._scroller.render(rect)

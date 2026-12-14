@@ -1,0 +1,1139 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ko\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid " Steering torque response calibration is complete."
+msgstr " 스티어링 토크 응답 보정이 완료되었습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid " Steering torque response calibration is {}% complete."
+msgstr " 스티어링 토크 응답 보정이 {}% 완료되었습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid " Your device is pointed {:.1f}° {} and {:.1f}° {}."
+msgstr " 장치는 {:.1f}° {} 및 {:.1f}° {} 방향을 가리키고 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "--"
+msgstr "--"
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "1 year of drive storage"
+msgstr "주행 데이터 1년 보관"
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "24/7 LTE connectivity"
+msgstr "연중무휴 LTE 연결"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "2G"
+msgstr "2G"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "3G"
+msgstr "3G"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "5G"
+msgstr "5G"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "<br><br>Steering lag calibration is complete."
+msgstr "<br><br>스티어링 지연 보정이 완료되었습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "<br><br>Steering lag calibration is {}% complete."
+msgstr "<br><br>스티어링 지연 보정이 {}% 완료되었습니다."
+
+#: openpilot/selfdrive/ui/widgets/ssh_key.py
+msgid "ADD"
+msgstr "추가"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "APN Setting"
+msgstr "APN 설정"
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "Acknowledge Excessive Actuation"
+msgstr "과도한 작동을 확인"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Advanced"
+msgstr "고급"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Aggressive"
+msgstr "공격적"
+
+#: openpilot/selfdrive/ui/layouts/onboarding.py
+msgid "Agree"
+msgstr "동의"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Always-On Driver Monitoring"
+msgstr "운전자 모니터링 항상 켜짐"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Are you sure you want to power off?"
+msgstr "정말 전원을 끄시겠습니까?"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Are you sure you want to reboot?"
+msgstr "정말 재시작하시겠습니까?"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Are you sure you want to reset calibration?"
+msgstr "정말 보정을 재설정하시겠습니까?"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Are you sure you want to uninstall?"
+msgstr "정말 제거하시겠습니까?"
+
+#: openpilot/selfdrive/ui/layouts/onboarding.py
+#: openpilot/system/ui/widgets/network.py
+msgid "Back"
+msgstr "뒤로"
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "Become a comma prime member at connect.comma.ai"
+msgstr "connect.comma.ai에서 comma prime 회원이 되세요"
+
+#: openpilot/selfdrive/ui/widgets/pairing_dialog.py
+msgid "Bookmark connect.comma.ai to your home screen to use it like an app"
+msgstr "connect.comma.ai를 홈 화면에 추가하여 앱처럼 사용하세요"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "CHANGE"
+msgstr "변경"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "CHECK"
+msgstr "확인"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+#: openpilot/system/ui/widgets/network.py
+msgid "CONNECT"
+msgstr "연결"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "CONNECTING..."
+msgstr "연결 중..."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Cabin Camera"
+msgstr ""
+
+#: openpilot/system/ui/widgets/confirm_dialog.py
+#: openpilot/system/ui/widgets/keyboard.py
+#: openpilot/system/ui/widgets/network.py
+#: openpilot/system/ui/widgets/option_dialog.py
+msgid "Cancel"
+msgstr "취소"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Cellular Metered"
+msgstr "종량제 셀룰러"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Change Language"
+msgstr "언어 변경"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Changing this setting will restart openpilot if the car is powered on."
+msgstr "차량 전원이 켜져 있으면 이 설정을 변경할 때 openpilot이 재시작됩니다."
+
+#: openpilot/selfdrive/ui/widgets/pairing_dialog.py
+msgid "Click \"add new device\" and scan the QR code on the right"
+msgstr "\"add new device\"를 눌러 오른쪽의 QR 코드를 스캔하세요"
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "Close"
+msgstr "닫기"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Current Version"
+msgstr "현재 버전"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "DOWNLOAD"
+msgstr "다운로드"
+
+#: openpilot/selfdrive/ui/layouts/onboarding.py
+msgid "Decline"
+msgstr "거부"
+
+#: openpilot/selfdrive/ui/layouts/onboarding.py
+msgid "Decline, uninstall openpilot"
+msgstr "거부하고 openpilot 제거"
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "Developer"
+msgstr "개발자"
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "Device"
+msgstr "장치"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Disengage on Accelerator Pedal"
+msgstr "가속 페달로 해제"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Disengage to Power Off"
+msgstr "해제 후 전원 끄기"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Disengage to Reboot"
+msgstr "해제 후 재시작"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Disengage to Reset Calibration"
+msgstr "해제 후 캘리브레이션 재설정"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Display speed in km/h instead of mph."
+msgstr "속도를 mph 대신 km/h로 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Dongle ID"
+msgstr "동글 ID"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Download"
+msgstr "다운로드"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Driving Personality"
+msgstr "주행 성향"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "EDIT"
+msgstr "편집"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "ERROR"
+msgstr "오류"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "ETH"
+msgstr "ETH"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Enable"
+msgstr "사용"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Enable ADB"
+msgstr "ADB 사용"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Enable Lane Departure Warnings"
+msgstr "차선 이탈 경고 사용"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Enable Roaming"
+msgstr "로밍 사용"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Enable SSH"
+msgstr "SSH 사용"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Enable Tethering"
+msgstr "테더링 사용"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Enable driver monitoring even when openpilot is not engaged."
+msgstr "openpilot이 작동 중이 아닐 때도 운전자 모니터링을 사용합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Enable openpilot"
+msgstr "openpilot 사용"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Enter APN"
+msgstr "APN 입력"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Enter SSID"
+msgstr "SSID 입력"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Enter new tethering password"
+msgstr "새 테더링 비밀번호 입력"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Enter password"
+msgstr "비밀번호 입력"
+
+#: openpilot/selfdrive/ui/widgets/ssh_key.py
+msgid "Enter your GitHub username"
+msgstr "GitHub 사용자 이름 입력"
+
+#: openpilot/system/ui/widgets/list_view.py
+msgid "Error"
+msgstr "오류"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "FORGETTING..."
+msgstr "삭제 중..."
+
+#: openpilot/selfdrive/ui/widgets/setup.py
+msgid "Finish Setup"
+msgstr "설정 완료"
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "Firehose"
+msgstr "파이어호스"
+
+#: openpilot/selfdrive/ui/layouts/settings/firehose.py
+#: openpilot/selfdrive/ui/widgets/setup.py
+msgid "Firehose Mode"
+msgstr "파이어호스 모드"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Forget"
+msgstr "삭제"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Forget Wi-Fi Network \"{}\"?"
+msgstr "Wi‑Fi 네트워크 \"{}\"를 삭제하시겠습니까?"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "GOOD"
+msgstr "양호"
+
+#: openpilot/selfdrive/ui/widgets/pairing_dialog.py
+msgid "Go to https://connect.comma.ai on your phone"
+msgstr "휴대폰에서 https://connect.comma.ai 에 접속하세요"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "HIGH"
+msgstr "높음"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Hidden Network"
+msgstr "숨겨진 네트워크"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "INSTALL"
+msgstr "설치"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "IP Address"
+msgstr "IP 주소"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Initial Max Speed"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Install Update"
+msgstr "업데이트 설치"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Joystick Debug Mode"
+msgstr "조이스틱 디버그 모드"
+
+#: openpilot/selfdrive/ui/widgets/ssh_key.py
+msgid "LOADING"
+msgstr "로딩 중"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "LTE"
+msgstr "LTE"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Lateral Maneuver Mode"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "Longitudinal Maneuver Mode"
+msgstr "롱컨 기동 모드"
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "MAX"
+msgstr "최대"
+
+#: openpilot/selfdrive/ui/widgets/setup.py
+msgid "Maximize your training data uploads to improve openpilot's driving models."
+msgstr "학습 데이터 업로드를 최대화하여 openpilot의 주행 모델을 개선하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "N/A"
+msgstr "해당 없음"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "NO"
+msgstr "아니오"
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "Network"
+msgstr "네트워크"
+
+#: openpilot/selfdrive/ui/widgets/ssh_key.py
+msgid "No SSH keys found for user '{}'"
+msgstr "사용자 '{}'의 SSH 키를 찾을 수 없습니다"
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "No release notes available."
+msgstr "릴리스 노트가 없습니다."
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "OFFLINE"
+msgstr "오프라인"
+
+#: openpilot/system/ui/widgets/confirm_dialog.py
+#: openpilot/system/ui/widgets/html_render.py
+msgid "OK"
+msgstr "확인"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "ONLINE"
+msgstr "온라인"
+
+#: openpilot/selfdrive/ui/widgets/setup.py
+msgid "Open"
+msgstr "열기"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "PAIR"
+msgstr "페어링"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "PANDA"
+msgstr "PANDA"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "PREVIEW"
+msgstr "미리보기"
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "PRIME FEATURES:"
+msgstr "프라임 기능:"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Pair Device"
+msgstr "장치 페어링"
+
+#: openpilot/selfdrive/ui/widgets/setup.py
+msgid "Pair device"
+msgstr "장치 페어링"
+
+#: openpilot/selfdrive/ui/widgets/pairing_dialog.py
+msgid "Pair your device to your comma account"
+msgstr "장치를 귀하의 comma 계정에 페어링하세요"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+#: openpilot/selfdrive/ui/widgets/setup.py
+msgid "Pair your device with comma connect (connect.comma.ai) and claim your comma prime offer."
+msgstr "장치를 comma connect(connect.comma.ai)와 페어링하고 comma 프라임 혜택을 받으세요."
+
+#: openpilot/selfdrive/ui/widgets/setup.py
+msgid "Please connect to Wi-Fi to complete initial pairing"
+msgstr "초기 페어링을 완료하려면 Wi‑Fi에 연결하세요"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Power Off"
+msgstr "전원 끄기"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Prevent large data uploads when on a metered Wi-Fi connection"
+msgstr "종량제 Wi‑Fi 연결 시 대용량 업로드 방지"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Prevent large data uploads when on a metered cellular connection"
+msgstr "종량제 셀룰러 연결 시 대용량 업로드 방지"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Preview the cabin camera to ensure that driver monitoring has good visibility. (vehicle must be off)"
+msgstr ""
+
+#: openpilot/selfdrive/ui/widgets/pairing_dialog.py
+msgid "QR Code Error"
+msgstr "QR 코드 오류"
+
+#: openpilot/selfdrive/ui/widgets/ssh_key.py
+msgid "REMOVE"
+msgstr "제거"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "RESET"
+msgstr "재설정"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "REVIEW"
+msgstr "검토"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Reboot"
+msgstr "재시작"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Reboot Device"
+msgstr "장치 재시작"
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "Reboot and Update"
+msgstr "재시작 및 업데이트"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Record and Upload Cabin Camera"
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Record and Upload Microphone Audio"
+msgstr "마이크 오디오 기록 및 업로드"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Record and store microphone audio while driving. The audio will be included in the dashcam video in comma connect."
+msgstr "주행 중 마이크 오디오를 기록하고 저장합니다. 오디오는 comma connect의 대시캠 영상에 포함됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Regulatory"
+msgstr "규제 정보"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Relaxed"
+msgstr "편안한"
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "Remote access"
+msgstr "원격 액세스"
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "Remote snapshots"
+msgstr "원격 스냅샷"
+
+#: openpilot/selfdrive/ui/widgets/ssh_key.py
+msgid "Request timed out"
+msgstr "요청 시간이 초과되었습니다"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Reset"
+msgstr "재설정"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Reset Calibration"
+msgstr "캘리브레이션 재설정"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Review Training Guide"
+msgstr "학습 가이드 검토"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Review the rules, features, and limitations of openpilot"
+msgstr "openpilot의 규칙, 기능 및 제한을 검토"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "SELECT"
+msgstr "선택"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "SSH Keys"
+msgstr "SSH 키"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Scanning Wi-Fi networks..."
+msgstr "Wi‑Fi 네트워크 검색 중..."
+
+#: openpilot/system/ui/widgets/option_dialog.py
+msgid "Select"
+msgstr "선택"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Select a branch"
+msgstr "브랜치 선택"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Select a language"
+msgstr "언어 선택"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "Serial"
+msgstr "시리얼"
+
+#: openpilot/selfdrive/ui/widgets/offroad_alerts.py
+msgid "Snooze Update"
+msgstr "업데이트 나중에 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "Software"
+msgstr "소프트웨어"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Standard"
+msgstr "표준"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "System Unresponsive"
+msgstr "시스템 응답 없음"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "TAKE CONTROL IMMEDIATELY"
+msgstr "즉시 수동 조작하세요"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "TEMP"
+msgstr "온도"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Target Branch"
+msgstr "대상 브랜치"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Tethering Password"
+msgstr "테더링 비밀번호"
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "Toggles"
+msgstr "토글"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "UI Debug Mode"
+msgstr "UI 디버그 모드"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "UNINSTALL"
+msgstr "제거"
+
+#: openpilot/selfdrive/ui/layouts/home.py
+msgid "UPDATE"
+msgstr "업데이트"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Uninstall"
+msgstr "제거"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "Unknown"
+msgstr "알수없음"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Updates are only downloaded while the car is off."
+msgstr "업데이트는 차량 전원이 꺼져 있을 때만 다운로드됩니다."
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "Upgrade Now"
+msgstr "지금 업그레이드"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Upload data from the cabin camera and help improve the driver monitoring algorithm."
+msgstr ""
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Use Metric System"
+msgstr "미터법 사용"
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "VEHICLE"
+msgstr "차량"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "VIEW"
+msgstr "보기"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Waiting to start"
+msgstr "시작 대기 중"
+
+#: openpilot/selfdrive/ui/layouts/onboarding.py
+msgid "Welcome to openpilot"
+msgstr "openpilot에 오신 것을 환영합니다"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "When enabled, pressing the accelerator pedal will disengage openpilot."
+msgstr "이 옵션을 켜면 가속 페달을 밟을 때 openpilot이 해제됩니다."
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "Wi-Fi"
+msgstr "Wi‑Fi"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Wi-Fi Network Metered"
+msgstr "Wi‑Fi 네트워크 종량제"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Wrong password"
+msgstr "비밀번호가 올바르지 않습니다"
+
+#: openpilot/selfdrive/ui/layouts/onboarding.py
+msgid "You must accept the Terms and Conditions in order to use openpilot."
+msgstr "openpilot을 사용하려면 약관에 동의해야 합니다."
+
+#: openpilot/selfdrive/ui/layouts/onboarding.py
+msgid "You must accept the Terms and Conditions to use openpilot. Read the latest terms at https://comma.ai/terms before continuing."
+msgstr "openpilot을 사용하려면 약관에 동의해야 합니다. 계속하기 전에 https://comma.ai/terms 에서 최신 약관을 읽어주세요."
+
+#: openpilot/selfdrive/ui/onroad/cabin_camera_dialog.py
+msgid "camera starting"
+msgstr "카메라 시작 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "checking..."
+msgstr "확인 중..."
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "comma prime"
+msgstr "comma 프라임"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "default"
+msgstr "기본값"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "down"
+msgstr "아래"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "downloading..."
+msgstr "다운로드 중..."
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "failed to check for update"
+msgstr "업데이트 확인 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "finalizing update..."
+msgstr "업데이트 마무리 중..."
+
+#: openpilot/system/ui/widgets/network.py
+msgid "for \"{}\""
+msgstr "\"{}\"용"
+
+#: openpilot/selfdrive/ui/layouts/settings/initial_cruise_speed.py
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "km/h"
+msgstr "km/h"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "leave blank for automatic configuration"
+msgstr "자동 구성을 사용하려면 비워 두세요"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "left"
+msgstr "왼쪽"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "metered"
+msgstr "종량제"
+
+#: openpilot/selfdrive/ui/layouts/settings/initial_cruise_speed.py
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "mph"
+msgstr "mph"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "never"
+msgstr "없음"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "now"
+msgstr "지금"
+
+#: openpilot/selfdrive/ui/layouts/settings/developer.py
+msgid "openpilot Longitudinal Control (Alpha)"
+msgstr "openpilot 롱컨 제어(알파)"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "openpilot Unavailable"
+msgstr "openpilot 사용 불가"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."
+msgstr "openpilot은 장치를 좌우 4°, 위쪽 5°, 아래쪽 9° 이내로 장착해야 합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "right"
+msgstr "오른쪽"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "unmetered"
+msgstr "비종량제"
+
+#: openpilot/selfdrive/ui/layouts/settings/device.py
+msgid "up"
+msgstr "위"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "up to date, last checked never"
+msgstr "최신입니다. 마지막 확인: 없음"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "up to date, last checked {}"
+msgstr "최신입니다. 마지막 확인: {}"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "update available"
+msgstr "업데이트 가능"
+
+#: openpilot/selfdrive/ui/layouts/home.py
+msgid "{} ALERT"
+msgid_plural "{} ALERTS"
+msgstr[0] "{}건의 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "{} day ago"
+msgid_plural "{} days ago"
+msgstr[0] "{}일 전"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "{} hour ago"
+msgid_plural "{} hours ago"
+msgstr[0] "{}시간 전"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "{} minute ago"
+msgid_plural "{} minutes ago"
+msgstr[0] "{}분 전"
+
+#: openpilot/selfdrive/ui/widgets/prime.py
+msgid "✓ SUBSCRIBED"
+msgstr "✓ 구독됨"
+
+#: openpilot/selfdrive/ui/layouts/settings/settings.py
+msgid "Custom"
+msgstr "커스텀"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Off"
+msgstr "꺼짐"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Kegman HUD"
+msgstr "Kegman HUD"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "If all HUD metrics are off, show CPU, GPU, GPS, steering angle and frame time."
+msgstr "세부 항목을 모두 끄면 CPU, GPU, GPS, 조향각과 화면 프레임 시간을 기본으로 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "CPU temperature and load"
+msgstr "CPU 온도 및 사용률"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "GPU temperature and load"
+msgstr "GPU 온도 및 사용률"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Battery voltage in sidebar"
+msgstr "사이드바 배터리 전압"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "GPS accuracy and altitude"
+msgstr "GPS 정확도 및 고도"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Steering wheel angle"
+msgstr "조향각"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Lead vehicle distance"
+msgstr "선행 차량과의 거리"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Lead vehicle relative speed"
+msgstr "선행 차량 상대 속도"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "A negative speed means the gap is closing."
+msgstr "상대 속도가 음수이면 앞차와의 거리가 줄어들고 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "UI frame time"
+msgstr "화면 프레임 시간"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Time between display frames in milliseconds."
+msgstr "화면이 갱신되는 간격을 밀리초 단위로 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Pedal colors on speedometer"
+msgstr "페달 상태에 따른 속도계 색상"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "The speed turns red when braking and green when pressing the accelerator."
+msgstr "브레이크를 밟으면 속도가 빨간색으로, 가속 페달을 밟으면 초록색으로 표시됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Vehicle tracking"
+msgstr "차선별 차량 추적"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Yellow marks your lane, blue the left lane and green the right. Red marks close or rapidly approaching vehicles."
+msgstr "현재 차선은 노란색, 왼쪽은 파란색, 오른쪽은 초록색입니다. 거리가 가깝거나 빠르게 좁혀지면 빨간색입니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Fused matches take priority over camera, then radar. Ties favor the nearest vehicle. Empty lanes show None."
+msgstr "차선별로 융합(FUSED), 카메라(CAMERA), 레이더(RADAR) 순으로 선택하며 같은 출처에서는 가장 가까운 차량을 표시합니다. 감지된 차량이 없으면 ‘없음’으로 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Dual camera view"
+msgstr "듀얼 카메라 화면"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "The wide view is on the left and the road overlay on the right. If a feed stops, the remaining camera fills the screen."
+msgstr "왼쪽에 광각 영상, 오른쪽에 주행 경로와 전방 영상을 표시합니다. 한쪽 영상이 멈추면 수신 중인 카메라로 전환합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Brightness offset"
+msgstr "화면 밝기 보정"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Each step adjusts automatic brightness by 5% while driving and parked. The minimum scale is 20%."
+msgstr "주행 중과 주차 중의 자동 밝기를 한 단계에 5%씩 보정합니다. 최소 배율은 20%입니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Screen fade delay"
+msgstr "화면 어두워짐 대기 시간"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "After ignition off, the screen dims briefly before fading for one minute. Off disables automatic fading."
+msgstr "시동을 끄면 대기 시간 끝에 화면이 잠시 어두워진 뒤 1분 동안 서서히 어두워집니다. 꺼짐을 선택하면 자동 감광을 사용하지 않습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Turn screen off after fading"
+msgstr "어두워진 후 화면 끄기"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "When disabled, the display stays dim. Touch the screen to wake it."
+msgstr "이 옵션을 끄면 어두운 화면을 유지합니다. 화면을 터치하면 다시 밝아집니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Shutdown after driving"
+msgstr "주행 후 기기 자동 종료"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "After driving above 36 km/h, the timer starts at ignition off. Tap Home or open settings to cancel."
+msgstr "시속 36km를 초과해 주행한 뒤 시동을 끄면 남은 시간이 표시됩니다. 홈 버튼을 누르거나 설정을 열면 이번 예약을 취소합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Shutdown waits for updates to finish."
+msgstr "업데이트 중에는 종료를 보류합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show peak CPU temperature and the busiest core. Each value changes color independently."
+msgstr "CPU 최고 온도와 가장 바쁜 코어의 사용률을 표시합니다. 각 수치에 따라 색상이 따로 바뀝니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show peak GPU temperature and GPU load. Each value changes color independently."
+msgstr "GPU 최고 온도와 사용률을 표시합니다. 각 수치에 따라 색상이 따로 바뀝니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "The gauge shows the input voltage independently of the HUD. The fill follows voltage."
+msgstr "HUD를 꺼도 입력 전압을 표시합니다. 아이콘 채움은 전압에 따른 상대 표시이며 배터리 잔량과 다릅니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show horizontal accuracy and altitude separately. A dash indicates an unavailable measurement."
+msgstr "GPS 수평 정확도와 고도를 따로 표시합니다. 제공되지 않는 값은 대시로 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "The angle turns orange beyond 30 degrees and red beyond 55 degrees in either direction."
+msgstr "조향각이 좌우 30도를 넘으면 주황색, 55도를 넘으면 빨간색으로 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show lead distance next to the camera estimate. The lead distance changes color below 15 m and 5 m."
+msgstr "선행차 거리와 카메라 모델 추정 거리를 나란히 표시합니다. 선행차 거리가 15m 미만이면 주황색, 5m 미만이면 빨간색입니다."
+
+#: openpilot/selfdrive/ui/layouts/sidebar.py
+msgid "Waiting"
+msgstr "종료 대기"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Camera feed unavailable"
+msgstr "카메라 영상 없음"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "None"
+msgstr "없음"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Engine RPM and gear"
+msgstr "엔진 RPM 및 기어 단수"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show measured engine speed and gear. EV appears only on identified electric vehicles."
+msgstr "수신한 엔진 회전수와 기어 단수를 표시합니다. 전기차로 식별된 경우에만 EV를 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Tire pressure"
+msgstr "타이어 공기압"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show the four tire pressures in psi next to the driver icon. Front tires are on the top row."
+msgstr "운전자 아이콘 옆에 네 바퀴 공기압을 psi로 표시합니다. 윗줄은 앞바퀴, 아랫줄은 뒷바퀴입니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Brake lights"
+msgstr "제동등 표시"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show red lights beside the speed unit when the vehicle reports its brake lights are on."
+msgstr "차량에서 제동등 켜짐 신호를 받으면 속도 단위 양옆에 빨간 표시등을 켭니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Stock SCC distance and gap"
+msgstr "순정 SCC 거리 및 차간 단계"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show the factory cruise distance and gap setting separately from model and radar estimates."
+msgstr "순정 크루즈가 보내는 선행차 거리와 차간 단계를 모델 및 레이더 추정값과 구분해 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Vehicle trace"
+msgstr "차량 진단 정보 3줄 표시"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show three lines of vehicle, signal and diagnostic data. Missing readings appear as dashes."
+msgstr "차종과 수신 신호, 진단 정보를 세 줄로 표시합니다. 수신되지 않은 항목은 대시로 표시합니다."
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "No fresh vehicle display signals"
+msgstr "최신 차량 표시 신호 없음"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "SCC OFF"
+msgstr "SCC 꺼짐"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "SCC READY"
+msgstr "SCC 대기"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "SCC ACTIVE"
+msgstr "SCC 작동"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Ready"
+msgstr "준비 완료"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Working…"
+msgstr "작업 중…"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Already up to date"
+msgstr "최신 상태"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Remote refs synced"
+msgstr "원격 동기화 완료"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Download requested"
+msgstr "다운로드 요청됨"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Install in Software"
+msgstr "소프트웨어에서 설치"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Update failed"
+msgstr "업데이트 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Git timed out"
+msgstr "Git 시간 초과"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Git operation failed"
+msgstr "Git 작업 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Check upstream"
+msgstr "추적 브랜치 확인"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Turn ignition off"
+msgstr "시동을 꺼 주세요"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Check Software"
+msgstr "소프트웨어 탭 확인"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Checkout changed"
+msgstr "작업 브랜치 변경됨"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Check origin and branch"
+msgstr "원격 및 브랜치 확인"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Updater unavailable"
+msgstr "업데이트 서비스 중지"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Local changes found"
+msgstr "로컬 변경 있음"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Fetch failed"
+msgstr "원격 조회 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Remote branch missing"
+msgstr "원격 브랜치 없음"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "History diverged"
+msgstr "커밋 이력 불일치"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Operation interrupted"
+msgstr "작업 중단됨"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Enable logging"
+msgstr "주행 기록 저장"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Save drives, camera recordings and boot logs. Existing uploads, diagnostic logs and live streams are unaffected."
+msgstr "주행 데이터와 카메라 영상, 부팅 로그를 저장합니다. 기존 파일 업로드, 진단 로그 및 실시간 스트리밍은 유지됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Disable OTA updates"
+msgstr "OTA 업데이트 중지"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Applies when the updater next starts. Re-enable OTA before requesting a download."
+msgstr "업데이트 서비스가 다음에 시작될 때 적용됩니다. 다운로드하려면 먼저 OTA 중지를 해제하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Sync remote branches"
+msgstr "원격 브랜치 동기화"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "SYNC"
+msgstr "동기화"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Fetch the tracked remote and prune its stale tracking branches. Local files are preserved."
+msgstr "현재 브랜치의 원격 저장소에서 변경 정보를 가져오고 사라진 원격 추적 브랜치를 정리합니다. 로컬 작업 파일은 유지됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Update from remote"
+msgstr "Git 업데이트"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Stage the current origin branch with the system updater. Install from Software after download."
+msgstr "시스템 업데이트 서비스로 origin의 현재 브랜치를 내려받습니다. 완료 후 소프트웨어 탭에서 설치하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Git status"
+msgstr "Git 작업 상태"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Turn ignition off to change recording or update settings. Tap for the latest result."
+msgstr "기록이나 업데이트 설정은 시동을 끈 뒤 변경하세요. 마지막 작업 결과를 확인하려면 누르세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Prepare an update for this branch?"
+msgstr "이 브랜치의 업데이트를 준비할까요?"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Fetch and prune tracking branches for this remote?"
+msgstr "이 원격 저장소를 동기화하고 삭제된 원격 추적 브랜치를 정리할까요?"
