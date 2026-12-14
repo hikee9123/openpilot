@@ -527,3 +527,36 @@ def test_audio_indicator_needs_current_recorders():
   manager.processes[0].running = True
   manager.processes[1].shouldBeRunning = False
   assert not recording_active(sm, 3)
+
+
+def test_community_hud():
+  from opendbc.car.structs import car
+  from openpilot.selfdrive.ui.onroad.community import community_lines
+  out = car.CarOutput()
+  status = out.community
+  assert not community_lines(status, str)
+  status.selectedGap = 3
+  status.state = "unsupported"
+  assert len(community_lines(status, str)) == 1
+  status.state = "reducing"
+  status.actualGap = 3
+  status.driverKph, status.actualKph, status.targetKph, status.pendingKph = 90, 85, 78, 84
+  status.source = "curve"
+  lines = community_lines(status, str)
+  assert len(lines) == 3
+  assert all(str(n) in " ".join(lines) for n in (90, 85, 78, 84))
+  assert "3/3" in lines[0]
+  status.state = "timeout"
+  assert community_lines(status, str)[0] != lines[0]
+
+
+def test_last_vehicle_support():
+  from opendbc.car.hyundai.interface import CarInterface
+  from opendbc.car.hyundai.values import CAR
+  from openpilot.selfdrive.ui.onroad.community import last_vehicle_supported
+  assert last_vehicle_supported(None) is None
+  cp = CarInterface.get_non_essential_params(CAR.HYUNDAI_SONATA)
+  before = cp.safetyConfigs[0].safetyModel
+  assert last_vehicle_supported(cp.as_reader())
+  assert cp.safetyConfigs[0].safetyModel == before
+  assert not last_vehicle_supported(CarInterface.get_non_essential_params(CAR.HYUNDAI_IONIQ_5).as_reader())

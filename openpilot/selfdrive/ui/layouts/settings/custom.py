@@ -12,10 +12,12 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.dashboard_bundle import ALL_MODELS, DEFAULTS
 from openpilot.selfdrive.modeld.lamp_models import brake_name
 from openpilot.selfdrive.modeld.traffic_model import SignalCompiler, selected
+from openpilot.selfdrive.controls.lib.community_scc import CurveLimit
 from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
 from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
 from openpilot.selfdrive.ui.layouts.settings.operations import Operations, offroad
+from openpilot.selfdrive.ui.onroad.community import last_vehicle_supported
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -104,6 +106,8 @@ class CustomSettingsLayout(Widget):
     self._operations = Operations()
     self._models = DrivingModels(self._operations)
     self._community_gap = self._read_gap()
+    self._community_curve = self._read_curve()
+    self._community_support = last_vehicle_supported(ui_state.CP)
     self._signals = SignalCompiler(lambda: self._models.allowed() and not self._models.compiler.busy)
     ui_state.signal_compiler = self._signals
     self._preview_worker: threading.Thread | None = None
@@ -176,8 +180,10 @@ class CustomSettingsLayout(Widget):
       toggle("StockSccDisplay", tr_noop("Stock SCC distance and gap"),
              tr_noop("Show the factory cruise distance and gap setting separately from model and radar estimates.")),
       button_item(lambda: tr("Hyundai Community SCC"), lambda: self._gap_options()[self._community_gap],
-                  lambda: tr("Experimental. Adjust active stock SCC speed at the selected gap. Classic CAN and km/h only. Applies next drive."),
-                  self._choose_gap, enabled=self._models.editable),
+                  self._community_description, self._choose_gap, enabled=self._models.editable),
+      button_item(lambda: tr("SCC curve threshold"), lambda: f"{self._community_curve} km/h",
+                  lambda: tr("Above this speed, curves can lower the SCC target. Applies next drive."),
+                  self._choose_curve, enabled=lambda: self._community_gap > 0 and self._models.editable()),
       toggle("ShowDebugMessage", tr_noop("Vehicle trace"),
              tr_noop("Show three lines of vehicle, signal and diagnostic data. Missing readings appear as dashes.")),
       toggle("PedalColors", tr_noop("Pedal colors on speedometer"),
@@ -259,6 +265,30 @@ class CustomSettingsLayout(Widget):
   def _gap_options():
     return [tr("Off")] + [tr("Gap {}").format(i) for i in range(1, 5)]
 
+  def _community_description(self):
+    support = tr("Vehicle not checked")
+    if self._community_support is not None:
+      support = tr("Last vehicle compatible") if self._community_support else tr("Last vehicle unavailable")
+    return support + " · " + tr("Experimental. Adjust active stock SCC speed at the selected gap. Classic CAN and km/h only. Applies next drive.")
+
+  @staticmethod
+  def _read_curve():
+    return CurveLimit(ui_state.params.get("HyundaiCommunityCurveKph", return_default=True)).threshold
+
+  def _choose_curve(self):
+    if not self._community_gap or not self._models.editable():
+      return
+    speeds = range(30, 101, 5)
+    options = [f"{speed} km/h" for speed in speeds]
+
+    def select(result):
+      if result == DialogResult.CONFIRM and self._community_gap and self._models.editable():
+        ui_state.params.put("HyundaiCommunityCurveKph", speeds[options.index(dialog.selection)], block=True)
+        self._community_curve = self._read_curve()
+
+    dialog = MultiOptionDialog(tr("SCC curve threshold"), options, f"{self._community_curve} km/h", callback=select)
+    gui_app.push_widget(dialog)
+
   def _choose_gap(self):
     if not self._models.editable():
       return
@@ -339,6 +369,8 @@ class CustomSettingsLayout(Widget):
     super().show_event()
     self._models.open()
     self._community_gap = self._read_gap()
+    self._community_curve = self._read_curve()
+    self._community_support = last_vehicle_supported(ui_state.CP)
     self._signals.open()
 
   def _render(self, rect):

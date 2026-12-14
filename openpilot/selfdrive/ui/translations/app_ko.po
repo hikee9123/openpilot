@@ -1697,3 +1697,87 @@ msgstr "실험 기능입니다. 선택한 차간거리 단계에서 순정 SCC �
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Enable experimental SCC button control? It can reduce and restore the set speed. Monitor speed and be ready to brake."
 msgstr "실험용 SCC 버튼 제어를 켜시겠습니까? 설정 속도를 낮추고 복원할 수 있습니다. 속도를 확인하고 언제든 직접 제동할 준비를 하세요."
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "SCC unavailable"
+msgstr "SCC 적용 불가"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Waiting for SCC"
+msgstr "SCC 대기"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Gap mismatch"
+msgstr "차간거리 불일치"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "SCC buttons paused"
+msgstr "자동 버튼 중단"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Waiting for data"
+msgstr "데이터 대기"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Checking speed"
+msgstr "속도 확인 중"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Holding speed"
+msgstr "설정 속도 유지"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "SET− pending"
+msgstr "SET− 응답 대기"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "RES+ pending"
+msgstr "RES+ 응답 대기"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "No SCC response"
+msgstr "SCC 응답 없음"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Unexpected SCC speed"
+msgstr "설정 속도 불일치"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Requires km/h"
+msgstr "km/h 전용"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Set {}   SCC {}   Target {}"
+msgstr "설정 {}   SCC {}   목표 {}"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Paused until manual SET or RES"
+msgstr "직접 SET 또는 RES 조작 전까지 중단"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Curve"
+msgstr "커브"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Lead vehicle"
+msgstr "앞차"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Last vehicle compatible"
+msgstr "최근 차량 지원 가능"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Last vehicle unavailable"
+msgstr "최근 차량 적용 불가"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Vehicle not checked"
+msgstr "차량 확인 전"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "SCC curve threshold"
+msgstr "SCC 커브 감속 기준 속도"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Above this speed, curves can lower the SCC target. Applies next drive."
+msgstr "이 속도를 초과하면 커브에서 SCC 목표 속도를 낮출 수 있습니다. 다음 주행부터 적용됩니다."

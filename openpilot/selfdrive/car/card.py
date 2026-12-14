@@ -113,13 +113,19 @@ class Car:
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
     controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly
     self.CP.passive = not controller_available or self.CP.dashcamOnly
+    self.community = None
+    self.community_gap = 0
+    if CI is None and not REPLAY:
+      gap = self.params.get("HyundaiCommunityGap", return_default=True)
+      self.community_gap = gap if type(gap) is int and 1 <= gap <= 4 else 0
     if self.CP.passive:
       safety_config = structs.CarParams.SafetyConfig()
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
-    elif CI is None and not REPLAY and self.CP.brand == "hyundai":
+    elif self.community_gap and self.CP.brand == "hyundai":
       from opendbc.car.hyundai.community import configure_community
-      configure_community(self.CP, self.params.get("HyundaiCommunityGap", return_default=True))
+      if configure_community(self.CP, self.community_gap):
+        self.community = self.CI.CC.community
 
     if self.CP.secOcRequired:
       # Copy user key if available
@@ -209,6 +215,15 @@ class Car:
     co_send = messaging.new_message('carOutput')
     co_send.valid = self.sm.all_checks(['carControl'])
     co_send.carOutput.actuatorsOutput = self.last_actuators_output
+    if self.community_gap:
+      status = co_send.carOutput.community
+      status.selectedGap = self.community_gap
+      if self.community is None:
+        status.state = "unsupported"
+      else:
+        self.community.write_status(status, self.CI.CS)
+        if status.targetKph:
+          status.source = self.CC_prev.cruiseControl.communitySource
     self.pm.send('carOutput', co_send)
 
     # kick off controlsd step while we actuate the latest carControl packet

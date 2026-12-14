@@ -12,7 +12,7 @@ from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
-from openpilot.selfdrive.controls.lib.community_scc import community_target
+from openpilot.selfdrive.controls.lib.community_scc import CurveLimit, community_target, panda_ready, stock_resume
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, clip_curvature
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -37,11 +37,15 @@ class Controls:
     self.CP = messaging.log_from_bytes(self.params.get("CarParams", block=True), car.CarParams)
     cloudlog.info("controlsd got CarParams")
 
+    self.community_cfg = (self.CP.safetyConfigs[0] if len(self.CP.safetyConfigs) == 1 and
+                          self.CP.safetyConfigs[0].safetyModel == car.CarParams.SafetyModel.hyundaiCommunity else None)
+    self.community_curve = CurveLimit(self.params.get("HyundaiCommunityCurveKph", return_default=True)) if self.community_cfg else None
     self.CI = interfaces[self.CP.carFingerprint](self.CP)
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] +
+                                   (['pandaStates'] if self.community_cfg else []), poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
@@ -161,11 +165,14 @@ class Controls:
 
     CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
-    CC.cruiseControl.resume = CC.enabled and CS.cruiseState.standstill and not self.sm['longitudinalPlan'].shouldStop
-    if (len(self.CP.safetyConfigs) == 1 and self.CP.safetyConfigs[0].safetyModel == car.CarParams.SafetyModel.hyundaiCommunity
+    CC.cruiseControl.resume = stock_resume(CC.enabled, CS, long_plan)
+    if (self.community_cfg and self.sm.all_checks(['pandaStates']) and panda_ready(self.community_cfg, self.sm['pandaStates'])
         and CC.enabled and self.sm['selfdriveState'].state == State.enabled and not self.CP.openpilotLongitudinalControl
         and not CC.cruiseControl.cancel and not CC.cruiseControl.resume):
-      CC.cruiseControl.communityTargetKph = community_target(self.sm, CONTROL_N)
+      CC.cruiseControl.communityTargetKph = community_target(self.sm, CONTROL_N, self.community_curve)
+      target = CC.cruiseControl.communityTargetKph
+      if target and target < round(CS.cruiseState.speed * CV.MS_TO_KPH):
+        CC.cruiseControl.communitySource = "curve" if target == round(self.community_curve.cap) else "lead"
       CC.cruiseControl.communityPlanMonoTime = min(self.sm['longitudinalPlan'].modelMonoTime, self.sm.logMonoTime['modelV2'],
                                                   self.sm.logMonoTime['selfdriveState'], self.sm.logMonoTime['carState'],
                                                   self.sm.logMonoTime['driverMonitoringState'], self.sm.logMonoTime['longitudinalPlan'])

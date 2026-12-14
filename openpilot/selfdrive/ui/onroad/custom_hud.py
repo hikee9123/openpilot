@@ -7,6 +7,7 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.modeld.traffic_light import Light
 from openpilot.selfdrive.ui.custom import display_gear, gps_values, gps_vdop, scc_status
 from openpilot.selfdrive.ui.departure_alert import Departure
+from openpilot.selfdrive.ui.onroad.community import community_lines
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target, model_distance, radar_healthy, track_leads
 from openpilot.selfdrive.ui.onroad.rear_lamps import Lamps
 from openpilot.selfdrive.ui.onroad.vehicle_cues import Cue
@@ -195,6 +196,25 @@ def _draw_scc(rect, display):
   _text(f"GAP  {gap}", x + 328, y + 12, 120, 33, rl.WHITE if active else LABEL)
 
 
+def _draw_community(rect):
+  output = _fresh("carOutput")
+  if output is None or not output._has("community"):
+    return
+  status = output.community
+  lines = community_lines(status, tr)
+  if not lines:
+    return
+  y = rect.y + (606 if ui_state.custom["ShowCarTracking"] else 290) + (76 if ui_state.custom["StockSccDisplay"] else 0)
+  x = rect.x + 46
+  height = 32 * len(lines) + 14
+  if y + height > rect.y + rect.height - 185:
+    return
+  color = HIGH if str(status.state) in ("timeout", "unexpected") else CAUTION
+  rl.draw_rectangle_rounded(rl.Rectangle(x, y, 458, height), .24, 10, BACKGROUND)
+  for i, line in enumerate(lines):
+    _text(line, x + 8, y + 7 + 32*i, 442, 28, color if i == 0 else rl.WHITE)
+
+
 def _draw_trace(rect, display):
   # Bound the panel between the outer instrument areas, even with the sidebar open.
   x, y, width = rect.x + 478, rect.y + rect.height - 174, rect.width - 956
@@ -281,6 +301,7 @@ def draw_custom_hud(rect, targets: dict[str, Target], cues: dict[str, Cue] | Non
       _draw_tires(rect, display)
     if ui_state.custom["StockSccDisplay"]:
       _draw_scc(rect, display)
+  _draw_community(rect)
   if ui_state.custom["DepartureAlert"] and ui_state.custom["DepartureMessage"] and ui_state.departure.visible:
     _draw_departure(rect, ui_state.departure.visible)
   elif ui_state.custom["ShowDebugMessage"]:
