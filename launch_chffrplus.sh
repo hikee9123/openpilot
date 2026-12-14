@@ -4,6 +4,21 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
 
 source "$DIR/launch_env.sh"
 
+function ensure_runtime_files {
+  # A fresh git clone can leave LFS pointers even when git-lfs is installed.
+  if [ -e "$DIR/.git" ] && [ -f "$DIR/lfs.py" ]; then
+    (cd "$DIR" && python3 ./lfs.py ensure-runtime) || return 1
+  fi
+
+  if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
+    local updater="$DIR/openpilot/common/hardware/comma/updater"
+    if [[ ! -x "$updater" || "$(head -c 4 "$updater")" != $'\x7fELF' ]]; then
+      echo "Missing or invalid AGNOS updater: $updater" >&2
+      return 1
+    fi
+  fi
+}
+
 function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
@@ -21,6 +36,7 @@ function agnos_init {
     fi
     while true; do
       "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+      sleep 5
     done
   fi
 }
@@ -79,6 +95,10 @@ function launch {
 
   # hardware specific init
   if [ -f /AGNOS ]; then
+    until ensure_runtime_files; do
+      echo "Runtime files unavailable. Retrying in 30 seconds." >&2
+      sleep 30
+    done
     agnos_init
   fi
 

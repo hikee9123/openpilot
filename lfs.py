@@ -390,9 +390,38 @@ def pull(exclude=None):
     exclude = git("config", "--get", "lfs.fetchexclude", check=False).decode().strip()
   if exclude:
     found = {obj: kept for obj, paths in found.items() if (kept := [path for path in paths if not excluded(path, exclude)])}
+  materialize(found)
+
+
+def ensure_runtime():
+  # Do not install hooks or fetch the whole cache on every device boot.
+  entries = git("-C", str(ROOT), "ls-files", "-z", ":(attr:filter=lfs)openpilot/")
+  pending = set()
+  for entry in filter(None, entries.split(b"\0")):
+    name = os.fsdecode(entry)
+    path = ROOT / name
+    if path.stat().st_size <= 1024 and parse_pointer(path.read_bytes()):
+      pending.add(name)
+  if not pending:
+    return
+
+  # Only replace unmodified pointers matching the index, regardless of fetchexclude.
+  found = {obj: kept for obj, paths in pointers_for_index().items() if (kept := pending.intersection(paths))}
+  print(f"Restoring {len(pending)} runtime LFS files...", flush=True)
+  materialize(found, verify=True)
+  for name in pending:
+    path = ROOT / name
+    if path.stat().st_size <= 1024 and parse_pointer(path.read_bytes()):
+      raise RuntimeError(f"unresolved LFS pointer: {name}")
+
+
+def materialize(found, verify=False):
   parallel(download_one, found)
   materialized = []
   for (oid, size), paths in found.items():
+    # download_one accepts existing cache entries by size alone.
+    if verify and hash_file(object_path(oid)) != oid:
+      raise RuntimeError(f"sha256 mismatch for cached LFS object {oid}")
     for name in paths:
       relative = Path(name)
       if any((ROOT / part).is_symlink() for part in (relative, *relative.parents)):
@@ -499,7 +528,7 @@ def pre_push(remote):
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("command", choices=("filter-process", "pull", "pre-push", "install", "ls-files", "prune"))
+  parser.add_argument("command", choices=("filter-process", "pull", "ensure-runtime", "pre-push", "install", "ls-files", "prune"))
   parser.add_argument("remote", nargs="?", default="origin")
   parser.add_argument("url", nargs="?")
   parser.add_argument("--exclude", help="comma-separated path globs to leave as pointers; overrides lfs.fetchexclude")
@@ -508,6 +537,8 @@ def main():
     filter_process()
   elif args.command == "pull":
     pull(args.exclude)
+  elif args.command == "ensure-runtime":
+    ensure_runtime()
   elif args.command == "pre-push":
     pre_push(args.remote)
   elif args.command == "install":
