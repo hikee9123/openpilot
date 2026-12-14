@@ -17,12 +17,14 @@ from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
 from openpilot.selfdrive.ui.layouts.settings.operations import Operations, offroad
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignment
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
-from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, button_item, text_item, toggle_item
+from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 DETECTOR_TITLES = {"nano": "Nano", "tiny": "Tiny", "brake8": "YOLOv8n", "brake11": "YOLO11n", "turn12": "YOLOv12n"}
@@ -101,6 +103,7 @@ class CustomSettingsLayout(Widget):
     self._toggles = {}
     self._operations = Operations()
     self._models = DrivingModels(self._operations)
+    self._community_gap = self._read_gap()
     self._signals = SignalCompiler(lambda: self._models.allowed() and not self._models.compiler.busy)
     ui_state.signal_compiler = self._signals
     self._preview_worker: threading.Thread | None = None
@@ -172,6 +175,9 @@ class CustomSettingsLayout(Widget):
              tr_noop("Show red lights beside the speed unit when the vehicle reports its brake lights are on.")),
       toggle("StockSccDisplay", tr_noop("Stock SCC distance and gap"),
              tr_noop("Show the factory cruise distance and gap setting separately from model and radar estimates.")),
+      button_item(lambda: tr("Hyundai Community SCC"), lambda: self._gap_options()[self._community_gap],
+                  lambda: tr("Experimental. Adjust active stock SCC speed at the selected gap. Classic CAN and km/h only. Applies next drive."),
+                  self._choose_gap, enabled=self._models.editable),
       toggle("ShowDebugMessage", tr_noop("Vehicle trace"),
              tr_noop("Show three lines of vehicle, signal and diagnostic data. Missing readings appear as dashes.")),
       toggle("PedalColors", tr_noop("Pedal colors on speedometer"),
@@ -244,6 +250,39 @@ class CustomSettingsLayout(Widget):
       *self._operations.items,
     ], line_separator=True))
 
+  @staticmethod
+  def _read_gap():
+    gap = ui_state.params.get("HyundaiCommunityGap")
+    return gap if type(gap) is int and 1 <= gap <= 4 else 0
+
+  @staticmethod
+  def _gap_options():
+    return [tr("Off")] + [tr("Gap {}").format(i) for i in range(1, 5)]
+
+  def _choose_gap(self):
+    if not self._models.editable():
+      return
+    options = self._gap_options()
+
+    def select(result):
+      if result != DialogResult.CONFIRM or not self._models.editable():
+        return
+      gap = options.index(dialog.selection)
+
+      def save(answer):
+        if answer == DialogResult.CONFIRM and self._models.editable():
+          ui_state.params.put("HyundaiCommunityGap", gap, block=True)
+          self._community_gap = self._read_gap()
+
+      if gap == 0:
+        save(result)
+      elif gap != self._community_gap:
+        prompt = tr("Enable experimental SCC button control? It can reduce and restore the set speed. Monitor speed and be ready to brake.")
+        gui_app.push_widget(ConfirmDialog(prompt, tr("Confirm"), callback=save))
+
+    dialog = MultiOptionDialog(tr("Hyundai Community SCC"), options, options[self._community_gap], callback=select)
+    gui_app.push_widget(dialog)
+
   def _batch_status(self):
     job = self._signals
     if job.busy and job.name is not None:
@@ -299,6 +338,7 @@ class CustomSettingsLayout(Widget):
   def show_event(self):
     super().show_event()
     self._models.open()
+    self._community_gap = self._read_gap()
     self._signals.open()
 
   def _render(self, rect):

@@ -30,6 +30,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CurrentBootlog", {PERSISTENT, STRING}},
     {"CurrentRoute", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"CustomParam", {PERSISTENT | DONT_LOG, JSON}},
+    {"HyundaiCommunityGap", {PERSISTENT, INT, "0"}},
     {"CustomModelState", {PERSISTENT | DONT_LOG, JSON}},
     {"CustomModelLastLoad", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
     // Legacy model keys remain registered until startup migration reads and removes them.

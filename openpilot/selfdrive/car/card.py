@@ -117,6 +117,9 @@ class Car:
       safety_config = structs.CarParams.SafetyConfig()
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
+    elif CI is None and not REPLAY and self.CP.brand == "hyundai":
+      from opendbc.car.hyundai.community import configure_community
+      configure_community(self.CP, self.params.get("HyundaiCommunityGap", return_default=True))
 
     if self.CP.secOcRequired:
       # Copy user key if available

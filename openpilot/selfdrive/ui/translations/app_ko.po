@@ -1681,3 +1681,19 @@ msgstr "방향지시등 AI (실험 기능)"
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "While moving, compare left and right predictions with flashing lights. Both models share a processing limit."
 msgstr "주행 중 AI가 예측한 좌우 방향과 황색 점멸을 대조합니다. 제동등과 방향지시등을 모두 켜면 번갈아 분석합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Hyundai Community SCC"
+msgstr "현대 커뮤니티 SCC"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Gap {}"
+msgstr "차간거리 {}단계"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Experimental. Adjust active stock SCC speed at the selected gap. Classic CAN and km/h only. Applies next drive."
+msgstr "실험 기능입니다. 선택한 차간거리 단계에서 순정 SCC 작동 중 버튼으로 설정 속도를 조절합니다. 일반 CAN과 km/h 전용이며 다음 주행부터 적용됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Enable experimental SCC button control? It can reduce and restore the set speed. Monitor speed and be ready to brake."
+msgstr "실험용 SCC 버튼 제어를 켜시겠습니까? 설정 속도를 낮추고 복원할 수 있습니다. 속도를 확인하고 언제든 직접 제동할 준비를 하세요."

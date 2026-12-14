@@ -12,7 +12,8 @@ from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
-from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.community_scc import community_target
+from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, clip_curvature
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -161,6 +162,13 @@ class Controls:
     CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
     CC.cruiseControl.resume = CC.enabled and CS.cruiseState.standstill and not self.sm['longitudinalPlan'].shouldStop
+    if (len(self.CP.safetyConfigs) == 1 and self.CP.safetyConfigs[0].safetyModel == car.CarParams.SafetyModel.hyundaiCommunity
+        and CC.enabled and self.sm['selfdriveState'].state == State.enabled and not self.CP.openpilotLongitudinalControl
+        and not CC.cruiseControl.cancel and not CC.cruiseControl.resume):
+      CC.cruiseControl.communityTargetKph = community_target(self.sm, CONTROL_N)
+      CC.cruiseControl.communityPlanMonoTime = min(self.sm['longitudinalPlan'].modelMonoTime, self.sm.logMonoTime['modelV2'],
+                                                  self.sm.logMonoTime['selfdriveState'], self.sm.logMonoTime['carState'],
+                                                  self.sm.logMonoTime['driverMonitoringState'], self.sm.logMonoTime['longitudinalPlan'])
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)
