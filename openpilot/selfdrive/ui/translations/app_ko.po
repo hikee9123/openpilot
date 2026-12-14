@@ -1781,3 +1781,19 @@ msgstr "SCC 커브 감속 기준 속도"
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Above this speed, curves can lower the SCC target. Applies next drive."
 msgstr "이 속도를 초과하면 커브에서 SCC 목표 속도를 낮출 수 있습니다. 다음 주행부터 적용됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "After accelerating, tap SET− within 5 seconds to confirm the suggested speed in 5 km/h steps."
+msgstr "가속 후 5초 안에 SET−를 짧게 누르면 5km/h 단위의 제안 속도를 확인합니다."
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Waiting for SET response"
+msgstr "SET− 응답 확인 중"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "Confirming {} km/h"
+msgstr "{}km/h 설정 확인 중"
+
+#: openpilot/selfdrive/ui/onroad/community.py
+msgid "SET− to confirm {} km/h"
+msgstr "SET−로 {}km/h 확인"

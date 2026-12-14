@@ -269,7 +269,9 @@ class CustomSettingsLayout(Widget):
     support = tr("Vehicle not checked")
     if self._community_support is not None:
       support = tr("Last vehicle compatible") if self._community_support else tr("Last vehicle unavailable")
-    return support + " · " + tr("Experimental. Adjust active stock SCC speed at the selected gap. Classic CAN and km/h only. Applies next drive.")
+    description = tr("Experimental. Adjust active stock SCC speed at the selected gap. Classic CAN and km/h only. Applies next drive.")
+    confirmation = tr("After accelerating, tap SET− within 5 seconds to confirm the suggested speed in 5 km/h steps.")
+    return f"{support} · {description} {confirmation}"
 
   @staticmethod
   def _read_curve():

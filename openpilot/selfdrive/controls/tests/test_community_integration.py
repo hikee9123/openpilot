@@ -73,3 +73,54 @@ def test_button_feedback(scenario):
   expected_state = {"no_ack": "timeout", "unexpected": "unexpected"}.get(scenario, "holding")
   assert ci.CC.community.state == expected_state
   assert ci.CC.community.driver == (71 if scenario == "curve" else 80)
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_hybrid_set_after_acceleration(confirm):
+  hooks = test_hyundai.TestHyundaiCommunityHybrid()
+  hooks.setUp()
+  cp = CarInterface.get_non_essential_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN)
+  ci = CarInterface(cp)
+  assert configure_community(cp, 4)
+  assert cp.safetyConfigs[0].safetyParam == hooks.SAFETY_PARAM
+  ci.update([])  # subscribe to signals
+  sent = []
+  speed = 80
+  for tick in range(1, 330):
+    now = tick * 20_000_000
+    hooks.safety.set_timer(now // 1000)
+    gas = 85 <= tick < 105
+    cluster = 88 if tick >= 100 else 80
+    button = Buttons.SET_DECEL if tick == 1 or (confirm and 120 <= tick < 124) else Buttons.NONE
+    if confirm and tick == 125:
+      speed = 88
+    values = {
+      "ELECT_GEAR": {"Elect_Gear_Shifter": 5},
+      "E_EMS11": {"CR_Vcu_AccPedDep_Pos": int(gas)},
+      "WHL_SPD11": {"WHL_SPD_" + wheel: cluster for wheel in ("FL", "FR", "RL", "RR")},
+      "CLU11": {"CF_Clu_Vanz": cluster, "CF_Clu_CruiseSwState": button},
+      "CLU15": {"CF_Clu_VehicleSpeed": cluster},
+      "SCC11": {"MainMode_ACC": 1, "VSetDis": speed, "TauGapSet": 4, "AliveCounterACC": tick % 16},
+      "SCC12": {"ACCMode": 2 if gas else 1},
+    }
+    frames = []
+    for parser in ci.can_parsers.values():
+      for addr, state in parser.message_states.items():
+        frame = ci.CC.packer.make_can_msg(addr, parser.bus, values.get(state.name, {}))
+        frames.append(frame)
+        if not parser.bus and state.name in ("E_EMS11", "MDPS12", "WHL_SPD11", "TCS13", "CLU11", "SCC11", "SCC12"):
+          assert hooks._rx(libsafety_py.make_CANPacket(addr, parser.bus, frame[1]))
+    cs = ci.update([(now, frames)])
+    assert cs.canValid and cs.cruiseState.enabled
+    cc = structs.CarControl(enabled=True, cruiseControl={"communityTargetKph": speed + 1, "communityPlanMonoTime": now})
+    _, msgs = ci.apply(cc.as_reader(), now)
+    if tick == 110:
+      assert ci.CC.community.suggested == 85
+    for addr, data, bus in msgs:
+      if addr == 0x4F1:
+        assert tick > 125 and confirm
+        assert hooks._tx(libsafety_py.make_CANPacket(addr, bus, data))
+        sent.append(data[0] & 7)
+        speed -= 1
+  assert sent == ([Buttons.SET_DECEL] * 3 if confirm else [])
+  assert ci.CC.community.driver == speed == (85 if confirm else 80)

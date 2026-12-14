@@ -28,6 +28,7 @@ def community_lines(status, tr):
     "timeout": tr("No SCC response"),
     "unexpected": tr("Unexpected SCC speed"),
     "imperial": tr("Requires km/h"),
+    "confirming": tr("Waiting for SET response"),
   }
   state = str(status.state)
   if state not in labels:
@@ -39,6 +40,8 @@ def community_lines(status, tr):
   speeds = tr("Set {}   SCC {}   Target {}").format(status.driverKph or "-", status.actualKph or "-", status.targetKph or "-")
   if state in ("timeout", "unexpected"):
     detail = tr("Paused until manual SET or RES")
+  elif status.suggestedKph:
+    detail = (tr("Confirming {} km/h") if state == "confirming" else tr("SET− to confirm {} km/h")).format(status.suggestedKph)
   else:
     source = tr("Curve") if status.source == "curve" else tr("Lead vehicle") if status.source == "lead" else ""
     pending = f" → {status.pendingKph}" if status.pendingKph else ""

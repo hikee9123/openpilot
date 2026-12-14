@@ -560,3 +560,21 @@ def test_last_vehicle_support():
   assert last_vehicle_supported(cp.as_reader())
   assert cp.safetyConfigs[0].safetyModel == before
   assert not last_vehicle_supported(CarInterface.get_non_essential_params(CAR.HYUNDAI_IONIQ_5).as_reader())
+
+
+def test_scc_set_proposal_hud():
+  from opendbc.car.structs import car
+  from openpilot.selfdrive.ui.onroad.community import community_lines
+  status = car.CarOutput().community
+  status.selectedGap = status.actualGap = 4
+  status.driverKph = status.actualKph = 80
+  status.suggestedKph = 85
+  status.state = "holding"
+  prompt = community_lines(status, str)
+  assert "SET" in prompt[-1] and "85" in prompt[-1] and "80" in prompt[1]
+  status.state = "confirming"
+  waiting = community_lines(status, str)
+  assert "85" in waiting[-1] and waiting != prompt
+  status.suggestedKph = 0
+  status.state = "holding"
+  assert "85" not in " ".join(community_lines(status, str))
