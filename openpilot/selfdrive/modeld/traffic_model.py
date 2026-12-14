@@ -1,4 +1,6 @@
 """Offroad-only installer for optional dashboard detectors. Never changes the driving model."""
+import contextlib
+import errno
 import json
 import logging
 import os
@@ -7,20 +9,15 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
 from openpilot.common.basedir import BASEDIR
-from openpilot.selfdrive.modeld.lamp_models import GRAPHS, SIZE, SOURCES, assemble
+from openpilot.selfdrive.modeld.dashboard_bundle import ALL_MODELS, checked_bundle, expected as model_info, prepare_source, require_space
+from openpilot.selfdrive.modeld.lamp_models import GRAPHS, SIZE
 from openpilot.selfdrive.modeld.model_selection import STOCK, QCOM_FLAGS, TINYGRAD, build_id, digest
 
 LOG = logging.getLogger(__name__)
 CACHE = Path("/data/traffic_models")
-RELEASE = "https://github.com/turingmotors/openlenda/releases/download/v0.1.0"
-MODELS = {
-  "nano": (3679870, "f2faf4ac620e9892dce07630f2aa33a079b0f6b96683fc0d8047fcfd8a188fbd"),
-  "tiny": (20189062, "eac63059349c35ff8d095dd0b5c2926e21247bfba41f61d092f6dece8965e918"),
-}
 MODULE = "openpilot.selfdrive.modeld.traffic_model"
 
 
@@ -29,48 +26,38 @@ def selected(settings):
 
 
 def artifact(name):
-  if name not in MODELS and name not in GRAPHS:
+  if name not in ALL_MODELS:
     raise ValueError(name)
   return CACHE / f"{name}.pkl"
 
 
-def fingerprint(name):
-  return {"source": GRAPHS[name] if name in GRAPHS else MODELS[name][1], "compiler": build_id(STOCK)}
+def fingerprint(name, compiler=None):
+  return {"source": model_info(name)[1], "compiler": compiler or build_id(STOCK)}
 
 
 def prepared(name):
   path = artifact(name)
-  return path.is_file() and path.with_suffix(".json").is_file() and not path.with_suffix(".failed").exists()
+  if path.with_suffix(".failed").exists() or not path.is_file():
+    return False
+  try:
+    record = json.loads(path.with_suffix(".json").read_text())
+    return isinstance(record, dict) and record.get("source") == model_info(name)[1] and path.stat().st_size > 0
+  except (ValueError, OSError):
+    return False
 
 
-def verified_path(name):
+def verified_path(name, compiler=None):
   path = artifact(name)
+  if not prepared(name):
+    raise ValueError("Missing or invalid detector")
   record = json.loads(path.with_suffix(".json").read_text())
-  if record != dict(fingerprint(name), sha256=digest(path)):
-    raise ValueError("Recompile traffic model")
+  if record != dict(fingerprint(name, compiler), sha256=digest(path)):
+    raise ValueError("Recompile dashboard model")
   return path
 
 
 def fetch(name):
-  if name in SOURCES:
-    url, size, _ = SOURCES[name]
-    sha = GRAPHS[name]
-  else:
-    url = f"{RELEASE}/openlenda_{name}.onnx"
-    size, sha = MODELS[name]
-  path = CACHE / f"{name}.onnx"
-  if path.is_file() and digest(path) == sha:
-    return
-  temp = path.with_suffix(".part")
-  try:
-    with urllib.request.urlopen(url, timeout=30) as response:
-      data = response.read(size + 1)
-    temp.write_bytes(assemble(name, data) if name in GRAPHS else data)
-    if len(data) != size or digest(temp) != sha:
-      raise ValueError("Detector checksum mismatch")
-    temp.replace(path)
-  finally:
-    temp.unlink(missing_ok=True)
+  return prepare_source(name, CACHE)
 
 
 def load_detector(path, name=None):
@@ -110,23 +97,100 @@ class SignalCompiler:
     self.cancel = threading.Event()
     self.status = "idle"
     self.name = None
+    self.queue: tuple[str, ...] = ()
+    self.results: dict[str, str] = {}
+    self.bundled: dict[str, bool] = {}
+    self.checked: dict[str, str] = {}
+    self.stamps: dict[str, tuple] = {}
+    self.scan_pending = True
 
   @property
   def busy(self):
     return self.worker is not None and self.worker.is_alive()
 
+  def open(self):
+    if not self.busy:
+      self.results = {}
+      self.name = None
+      self.status = "idle"
+    self.scan_pending = True
+
+  @staticmethod
+  def _stamp(name):
+    path = artifact(name)
+    if path.with_suffix(".failed").exists():
+      raise ValueError("Detector failed at runtime")
+    return tuple((s.st_mtime_ns, s.st_ctime_ns, s.st_size) for s in (path.stat(), path.with_suffix(".json").stat()))
+
+  def _mark_ready(self, name):
+    self.stamps[name] = self._stamp(name)
+    self.checked[name] = "ready"
+
+  def ready(self, name):
+    # Avoid reading metadata or hashing compiled models on every UI frame.
+    try:
+      return self.checked.get(name) == "ready" and self.stamps.get(name) == self._stamp(name)
+    except (OSError, ValueError):
+      return False
+
+  def refresh(self):
+    if self.scan_pending and not self.busy and self.allowed():
+      self.scan_pending = False
+      self.name = None
+      self.worker = threading.Thread(target=self._inspect, daemon=True, name="detector-check")
+      self.worker.start()
+
+  def _inspect(self):
+    from openpilot.selfdrive.modeld.model_make import drop_priority
+    drop_priority()
+    # Never hash large models on the UI thread. Compute the shared build ID once per pass.
+    compiler = None
+    for name in ALL_MODELS:
+      if not self.allowed():
+        self.scan_pending = True
+        return
+      self.bundled[name] = checked_bundle(name) is not None
+      path = artifact(name)
+      if not path.is_file() and not path.with_suffix(".failed").exists():
+        self.checked[name] = "missing"
+        continue
+      try:
+        if compiler is None:
+          compiler = build_id(STOCK)
+        verified_path(name, compiler)
+        self._mark_ready(name)
+      except (OSError, ValueError):
+        self.checked[name] = "invalid"
+
   def start(self, name):
-    if self.busy or (name not in MODELS and name not in GRAPHS) or not self.allowed():
+    self.start_batch((name,))
+
+  def start_batch(self, names):
+    queue = tuple(names)
+    if self.busy or not queue or any(n not in ALL_MODELS for n in queue) or not self.allowed():
       return
-    self.name = name
+    self.queue = queue
+    self.results = {}
+    self.name = queue[0]
+    self.status = "check"
     self.cancel.clear()
-    self.worker = threading.Thread(target=self._run, args=(name,), daemon=True, name="signal-compile")
+    self.worker = threading.Thread(target=self._batch, daemon=True, name="detector-compile")
     self.worker.start()
+
+  def _batch(self):
+    for name in self.queue:
+      self.name = name
+      self._run(name)
+      self.results[name] = self.status
+      if self.status in ("cancelled", "storage"):
+        break
+    self.scan_pending = True
 
   def _run(self, name):
     from openpilot.selfdrive.modeld.model_make import drop_priority
     path = artifact(name)
     temp = path.with_suffix(".tmp")
+    record = path.with_suffix(".json.tmp")
     deadline = time.monotonic() + 1800
 
     def check():
@@ -135,19 +199,35 @@ class SignalCompiler:
 
     try:
       drop_priority()
+      check()
+      self.status = "check"
+      expected = fingerprint(name)
+      try:
+        verified_path(name, expected["compiler"])
+      except (OSError, ValueError):
+        self.checked[name] = "invalid" if path.exists() else "missing"
+      else:
+        check()
+        self._mark_ready(name)
+        self.status = "reused"
+        return
+
       CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
+      temp.unlink(missing_ok=True)
+      record.unlink(missing_ok=True)
+      # The old artifact remains available while ONNX, JIT buffers and the new artifact coexist.
+      require_space(CACHE, 4 * model_info(name)[0])
       env = os.environ | dict(flag.split("=") for flag in QCOM_FLAGS.split())
       for key in ("DEBUG", "BEAM", "NOOPT"):
         if not env.get(key, "").isdigit():
           env.pop(key, None)
       env["PYTHONPATH"] = os.pathsep.join((str(TINYGRAD), BASEDIR, env.get("PYTHONPATH", "")))
-      expected = fingerprint(name)
-      check()
-      temp.unlink(missing_ok=True)
-      with (CACHE / "compile.log").open("w") as log:
+      mode = "w" if not self.results else "a"
+      with (CACHE / "compile.log").open(mode) as log:
         for step in ("download", "compile", "validate"):
           self.status = step
           check()
+          print(name, step, file=log, flush=True)
           cmd = [sys.executable, "-m", MODULE, str(os.getpid()), step, name]
           with subprocess.Popen(cmd, cwd=BASEDIR, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
             try:
@@ -158,24 +238,27 @@ class SignalCompiler:
               if proc.poll() is None:
                 proc.kill()
             if proc.returncode:
+              require_space(CACHE, 0)
               raise RuntimeError(step)
-      if fingerprint(name) != expected:
-        raise ValueError("Compiler changed")
-      record = path.with_suffix(".json.tmp")
+      check()
+      if not temp.stat().st_size or fingerprint(name) != expected:
+        raise ValueError("Invalid artifact or compiler changed")
       record.write_text(json.dumps(dict(expected, sha256=digest(temp))))
       check()
       temp.replace(path)
       record.replace(path.with_suffix(".json"))
       path.with_suffix(".failed").unlink(missing_ok=True)
+      self._mark_ready(name)
       self.status = "ready"
     except InterruptedError:
       self.status = "cancelled"
-    except Exception:
-      LOG.exception("Signal model preparation failed")
-      self.status = "failed"
+    except Exception as e:
+      LOG.exception("Dashboard model preparation failed: %s", name)
+      self.status = "storage" if isinstance(e, OSError) and e.errno == errno.ENOSPC else "failed"
     finally:
-      temp.unlink(missing_ok=True)
-      path.with_suffix(".json.tmp").unlink(missing_ok=True)
+      for partial in (temp, record, path.with_suffix(".part")):
+        with contextlib.suppress(OSError):
+          partial.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
@@ -185,10 +268,10 @@ if __name__ == "__main__":
     raise SystemExit("Supervisor unavailable")
   target = artifact(model).with_suffix(".tmp")
   if job == "download":
-    fetch(model)
+    print(model, fetch(model), flush=True)
   elif job == "compile":
     source = CACHE / f"{model}.onnx"
-    if digest(source) != fingerprint(model)["source"]:
+    if digest(source) != model_info(model)[1]:
       raise SystemExit("Wrong model checksum")
     os.execv(sys.executable, [sys.executable, str(TINYGRAD / "examples/openpilot/compile_onnx.py"),
                               str(source), str(target), "--out-of-band", "--benchmark-runs", "1"])

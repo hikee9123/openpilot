@@ -1,0 +1,72 @@
+{
+  "nano": {
+    "title": "OpenLenda Nano",
+    "default": true,
+    "version": "v0.1.0",
+    "source": "https://github.com/turingmotors/openlenda/releases/download/v0.1.0/openlenda_nano.onnx",
+    "source_size": 3679870,
+    "source_sha256": "f2faf4ac620e9892dce07630f2aa33a079b0f6b96683fc0d8047fcfd8a188fbd",
+    "license": "Apache-2.0",
+    "file": "openlenda_nano.onnx.gz",
+    "compressed_size": 3335635,
+    "compressed_sha256": "6fe3dcb0c777f97ad6550b1a1f0b4ec53995927cd3be736986ce6d60e12459a2",
+    "size": 3679870,
+    "sha256": "f2faf4ac620e9892dce07630f2aa33a079b0f6b96683fc0d8047fcfd8a188fbd"
+  },
+  "brake8": {
+    "title": "YOLOv8n",
+    "default": true,
+    "version": "ea54c0d683f792684ca1ed9c9cc507fb41f5549a",
+    "source": "https://huggingface.co/Sawanparuthipqr/brakeLight_detection_models/resolve/ea54c0d683f792684ca1ed9c9cc507fb41f5549a/Yolo/yolov8n_dir.zip",
+    "source_size": 19262644,
+    "source_sha256": "004f7995754cd1290c6c08e89433a1c8ac849a8e390eeb8e529040813ddc7eed",
+    "license": "AGPL-3.0",
+    "file": "brake8.onnx.gz",
+    "compressed_size": 7192534,
+    "compressed_sha256": "4506d690c48809978bd9b35e6831378a3eda4753bf8fcc1c6a59b86e34c39d1c",
+    "size": 12175256,
+    "sha256": "fd6e21b84bbd3b28c0a9c46979f1986e9e4e58cfac1df31570d43ada724ec3cc"
+  },
+  "turn12": {
+    "title": "YOLOv12n",
+    "default": true,
+    "version": "5cc5828bc839d484a8680dd3d1285b7000c4a6ff",
+    "source": "https://raw.githubusercontent.com/HsuYuHao00953141/DL2024_Team6_Turn-Signal-Detection-for-Vehicles/5cc5828bc839d484a8680dd3d1285b7000c4a6ff/YOLOv12_training_result/weights/best.pt",
+    "source_size": 5446563,
+    "source_sha256": "806cfdb6d224d74dad3d156a989322eb35ef135c7cce86d4f402530ee2f167e9",
+    "license": "AGPL-3.0",
+    "file": "turn12.onnx.gz",
+    "compressed_size": 6011457,
+    "compressed_sha256": "192535f183e5350d41bb64845ca7a5235645a67010fd5021b5ff081774bc3517",
+    "size": 10467449,
+    "sha256": "eeae132d5f64adb8585b384632d32eccecb7c44766e82837917bc18eef4de657"
+  },
+  "tiny": {
+    "title": "OpenLenda Tiny",
+    "default": false,
+    "version": "v0.1.0",
+    "source": "https://github.com/turingmotors/openlenda/releases/download/v0.1.0/openlenda_tiny.onnx",
+    "source_size": 20189062,
+    "source_sha256": "eac63059349c35ff8d095dd0b5c2926e21247bfba41f61d092f6dece8965e918",
+    "license": "Apache-2.0",
+    "file": "openlenda_tiny.onnx.gz",
+    "compressed_size": 18720293,
+    "compressed_sha256": "a337acfde5a8c7152f9588ff83ee37e204ae2531569c14d0171ec352451db5d5",
+    "size": 20189062,
+    "sha256": "eac63059349c35ff8d095dd0b5c2926e21247bfba41f61d092f6dece8965e918"
+  },
+  "brake11": {
+    "title": "YOLO11n",
+    "default": false,
+    "version": "ea54c0d683f792684ca1ed9c9cc507fb41f5549a",
+    "source": "https://huggingface.co/Sawanparuthipqr/brakeLight_detection_models/resolve/ea54c0d683f792684ca1ed9c9cc507fb41f5549a/Yolo/yolo11n_dir.zip",
+    "source_size": 17763494,
+    "source_sha256": "d2851e91ddae51f7eaaed114309a19c1f670b5f174954bb786c353e7132f9fa6",
+    "license": "AGPL-3.0",
+    "file": "brake11.onnx.gz",
+    "compressed_size": 6253427,
+    "compressed_sha256": "595d914c20c83ef51bf925506466d6ba867803bdb57f40e3499a1d159bd1cd2c",
+    "size": 10550936,
+    "sha256": "14d771405a336adbb23330410ec56de8905090d9b0e153087a55d19fcae68cbb"
+  }
+}

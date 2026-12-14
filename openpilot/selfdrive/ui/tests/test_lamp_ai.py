@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from openpilot.cereal import log
-from openpilot.selfdrive.modeld import traffic_model
+from openpilot.selfdrive.modeld import dashboard_bundle, traffic_model
 from openpilot.selfdrive.modeld.lamp_models import SOURCES, assemble, enabled_models, validate_logits
 from openpilot.selfdrive.modeld.rear_lampd import available, decode
 from openpilot.selfdrive.ui.custom import display_settings
@@ -28,7 +28,8 @@ def test_defaults_and_models():
 @pytest.mark.parametrize("model", list(SOURCES))
 def test_untrusted_source_and_bad_output(model, tmp_path, monkeypatch):
   monkeypatch.setattr(traffic_model, "CACHE", tmp_path)
-  monkeypatch.setattr(traffic_model.urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(b"bad"))
+  monkeypatch.setattr(dashboard_bundle, "BUNDLE", tmp_path)
+  monkeypatch.setattr(dashboard_bundle.urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(b"bad"))
   with pytest.raises(ValueError, match="checksum"):
     traffic_model.fetch(model)
   assert not list(tmp_path.iterdir())

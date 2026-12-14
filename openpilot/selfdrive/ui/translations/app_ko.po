@@ -1459,10 +1459,6 @@ msgid "COMPILE"
 msgstr "컴파일"
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
-msgid "With ignition off, download OpenLenda from GitHub and compile it locally. Internet required on first use."
-msgstr "시동을 끈 상태에서 GitHub의 OpenLenda 모델을 받아 기기에서 컴파일합니다. 처음에는 인터넷 연결이 필요합니다."
-
-#: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Traffic light model"
 msgstr "신호등 인식 모델"
 
@@ -1603,8 +1599,48 @@ msgid "Right signal?"
 msgstr "우측 점멸 추정"
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
-msgid "With ignition off, download the weights and compile locally. Enable vehicle tracking and rear lamp estimates first."
-msgstr "시동을 끄고 가중치를 다운로드해 기기에서 컴파일합니다. 차선별 차량 추적과 후미등 추정을 먼저 켜세요."
+msgid "With ignition off, reuse verified builds or compile from bundled files. Only missing or damaged files require a download."
+msgstr "시동을 끈 상태에서 검증된 컴파일 결과를 재사용하거나 내장 파일로 컴파일합니다. 파일이 없거나 손상된 경우에만 다운로드합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Compile default dashboard models"
+msgstr "기본 보조 AI 모델 3개 일괄 컴파일"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Prepare Nano, YOLOv8n and YOLOv12n in order. Model selection and detection settings stay unchanged."
+msgstr "Nano, YOLOv8n, YOLOv12n을 순서대로 준비합니다. 선택한 모델과 인식 설정은 유지됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Compile all five dashboard models"
+msgstr "전체 보조 AI 모델 5개 일괄 컴파일"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Dashboard model preparation"
+msgstr "보조 AI 모델 준비 상태"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "{} of 5 usable"
+msgstr "{} / 5개 사용 가능"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Insufficient storage"
+msgstr "저장 공간 부족"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "{} ready, {} reused"
+msgstr "{}개 준비 완료 ({}개 재사용)"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Bundled"
+msgstr "내장"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Bundle unavailable"
+msgstr "내장 파일 없음·손상"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Compiled and usable"
+msgstr "컴파일 완료·사용 가능"
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Use YOLO11n for brake lamps"

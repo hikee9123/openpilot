@@ -14,7 +14,7 @@ The checkpoints identify Ultralytics AGPL-3.0 in their metadata. Review the upst
 
 ## Device preparation
 
-The compressed JSON files contain fixed ONNX protobuf segments and numbered storage references. All learned tensors are removed. The installer verifies the pinned archive, reads only numeric ZIP members, reconstructs the ONNX graph and verifies its SHA-256 before QCOM compilation. It never deserializes the downloaded PyTorch object. Compiled artifacts in /data/traffic_models are local to the device. A warmup compares sampled output logits with the PC reference before publication. See /data/traffic_models/compile.log for the most recent compiler output.
+The [dashboard bundle](../dashboard_models/README.md) contains complete compressed ONNX files for offline preparation. The compressed JSON recipes here contain fixed ONNX protobuf segments and numbered storage references without learned tensors. If local sources are unavailable, the installer verifies the pinned download, reads only numeric ZIP members, reconstructs the graph and verifies its SHA-256 before QCOM compilation. It never deserializes the downloaded PyTorch object. Compiled artifacts in /data/traffic_models are local to the device. A warmup compares sampled output logits with the PC reference before publication. See /data/traffic_models/compile.log for the most recent compiler output.
 
 All three models use a fixed 320 × 320 RGB input scaled to [0, 1] with bottom padding. Outputs are raw 16-bin box distributions plus class logits at strides 8, 16 and 32. The observer alternates enabled models while moving at up to five inferences per second total. It pauses for thermal or load limits, stale data and existing alerts.
 

@@ -9,8 +9,9 @@ import raylib_nb as rl
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.modeld.dashboard_bundle import ALL_MODELS, DEFAULTS
 from openpilot.selfdrive.modeld.lamp_models import brake_name
-from openpilot.selfdrive.modeld.traffic_model import SignalCompiler, artifact, prepared, selected
+from openpilot.selfdrive.modeld.traffic_model import SignalCompiler, selected
 from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
 from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
@@ -23,6 +24,8 @@ from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
+
+DETECTOR_TITLES = {"nano": "Nano", "tiny": "Tiny", "brake8": "YOLOv8n", "brake11": "YOLO11n", "turn12": "YOLOv12n"}
 
 
 class ShutdownButton(RepeatButton):
@@ -111,13 +114,13 @@ class CustomSettingsLayout(Widget):
         if key in ("RearBrakeAI", "RearTurnAI"):
           name = brake_name(ui_state.custom) if key == "RearBrakeAI" else "turn12"
           return self._models.editable() and (ui_state.custom[key] or
-                                             (ui_state.custom["ShowCarTracking"] and ui_state.custom["RearLamps"] and prepared(name)))
+                                             (ui_state.custom["ShowCarTracking"] and ui_state.custom["RearLamps"] and self._signals.ready(name)))
         if key in ("VehicleMotion", "RearLamps"):
           return bool(ui_state.custom["ShowCarTracking"])
         if key == "SignalTiny":
           return not ui_state.custom["SignalDetection"] and self._models.editable()
         if key == "SignalDetection":
-          return self._models.editable() and (ui_state.custom[key] or prepared(selected(ui_state.custom)))
+          return self._models.editable() and (ui_state.custom[key] or self._signals.ready(selected(ui_state.custom)))
         return not dependent or bool(ui_state.custom["kegman"])
 
       item = toggle_item(lambda: tr(title), lambda: " ".join(tr(line) for line in description), bool(ui_state.custom[key]),
@@ -125,21 +128,24 @@ class CustomSettingsLayout(Widget):
       self._toggles[key] = item.action_item
       return item
 
-    def installer(name, title, description, status):
+    def compile_button(names, title, description):
       def active():
-        return self._signals.busy and self._signals.name == name()
+        return self._signals.busy and self._signals.name is not None and self._signals.queue == names()
 
       def prepare():
         if active():
           self._signals.cancel.set()
         else:
-          self._signals.start(name())
+          self._signals.start_batch(names())
 
-      return [button_item(lambda: tr(title), lambda: tr("Cancel") if active() else tr("COMPILE"),
-                          lambda: tr(description), prepare, enabled=lambda: active() or self._models.editable()),
+      return button_item(lambda: tr(title), lambda: tr("Cancel") if active() else tr("COMPILE"),
+                         lambda: tr(description), prepare, enabled=lambda: active() or self._models.editable())
+
+    def installer(name, title, description, status):
+      return [compile_button(lambda: (name(),), title, description),
               text_item(lambda: tr(status), lambda: self._signal_status(name()))]
 
-    lamp_download = tr_noop("With ignition off, download the weights and compile locally. Enable vehicle tracking and rear lamp estimates first.")
+    local_source = tr_noop("With ignition off, reuse verified builds or compile from bundled files. Only missing or damaged files require a download.")
     self._scroller = self._child(Scroller([
       toggle("kegman", tr_noop("Kegman HUD"), tr_noop("If all HUD metrics are off, show CPU, GPU, GPS, steering angle and frame time.")),
       toggle("kegmanCPU", tr_noop("CPU temperature and load"),
@@ -177,12 +183,16 @@ class CustomSettingsLayout(Widget):
              tr_noop("With vehicle tracking on, show lead deceleration and adjacent vehicles moving toward your lane. These are estimates.")),
       toggle("RearLamps", tr_noop("Rear lamp estimates (experimental)"),
              tr_noop("Uses red brightness changes and flashing amber lights in the narrow camera. Requires vehicle tracking. May miss or misread lights.")),
+      compile_button(lambda: DEFAULTS, tr_noop("Compile default dashboard models"),
+                     tr_noop("Prepare Nano, YOLOv8n and YOLOv12n in order. Model selection and detection settings stay unchanged.")),
+      compile_button(lambda: ALL_MODELS, tr_noop("Compile all five dashboard models"), local_source),
+      text_item(lambda: tr("Dashboard model preparation"), self._batch_status),
       toggle("RearBrake11", tr_noop("Use YOLO11n for brake lamps"),
              tr_noop("Off selects YOLOv8n. Disable brake lamp AI before switching models.")),
-      *installer(lambda: brake_name(ui_state.custom), tr_noop("Prepare brake lamp AI"), lamp_download, tr_noop("Brake lamp model")),
+      *installer(lambda: brake_name(ui_state.custom), tr_noop("Prepare brake lamp AI"), local_source, tr_noop("Brake lamp model")),
       toggle("RearBrakeAI", tr_noop("Brake lamp AI (experimental)"),
              tr_noop("While moving, compare tracked vehicles with brake lamp detections. AI estimates can be wrong.")),
-      *installer(lambda: "turn12", tr_noop("Prepare turn signal AI"), lamp_download, tr_noop("Turn signal model")),
+      *installer(lambda: "turn12", tr_noop("Prepare turn signal AI"), local_source, tr_noop("Turn signal model")),
       toggle("RearTurnAI", tr_noop("Turn signal AI (experimental)"),
              tr_noop("While moving, compare left and right predictions with flashing lights. Both models share a processing limit.")),
       toggle("DepartureAlert", tr_noop("Departure reminders"),
@@ -201,9 +211,7 @@ class CustomSettingsLayout(Widget):
                   self._preview, enabled=self._can_preview),
       toggle("SignalTiny", tr_noop("Use OpenLenda Tiny"),
              tr_noop("Turn detection off to switch models. Off selects Nano. Prepare the model before enabling detection.")),
-      *installer(lambda: selected(ui_state.custom), tr_noop("Prepare traffic light model"),
-                 tr_noop("With ignition off, download OpenLenda from GitHub and compile it locally. Internet required on first use."),
-                 tr_noop("Traffic light model")),
+      *installer(lambda: selected(ui_state.custom), tr_noop("Prepare traffic light model"), local_source, tr_noop("Traffic light model")),
       toggle("SignalDetection", tr_noop("Traffic light detection (experimental)"),
              tr_noop("Only while stopped in Drive. The detected signal may belong to another lane. Check the intersection yourself.")),
       toggle("SignalDisplay", tr_noop("Show detected signal")),
@@ -236,14 +244,35 @@ class CustomSettingsLayout(Widget):
       *self._operations.items,
     ], line_separator=True))
 
+  def _batch_status(self):
+    job = self._signals
+    if job.busy and job.name is not None:
+      return f"{job.queue.index(job.name) + 1}/{len(job.queue)} · {self._signal_status(job.name)}"
+    if not job.results:
+      return tr("Checking cache") if job.busy else tr("{} of 5 usable").format(sum(job.ready(n) for n in ALL_MODELS))
+    if job.status in ("cancelled", "storage"):
+      return tr("Compilation cancelled") if job.status == "cancelled" else tr("Insufficient storage")
+    failed = [DETECTOR_TITLES[n] for n, state in job.results.items() if state == "failed"]
+    if failed:
+      return tr("Failed") + " · " + ", ".join(failed)
+    reused = list(job.results.values()).count("reused")
+    return tr("{} ready, {} reused").format(len(job.results), reused)
+
   def _signal_status(self, name):
-    stage = self._signals.status if name == self._signals.name else "idle"
-    status = {"download": tr("Downloading model"), "compile": tr("Compiling model"), "validate": tr("Checking model"),
+    job = self._signals
+    stage = job.status if name == job.name else job.results.get(name)
+    status = {"check": tr("Checking cache"), "download": tr("Preparing"), "compile": tr("Compiling model"),
+              "validate": tr("Checking model"), "storage": tr("Insufficient storage"),
               "failed": tr("Preparation failed"), "cancelled": tr("Compilation cancelled")}.get(stage)
-    if not status and artifact(name).with_suffix(".failed").exists():
-      status = tr("Recompile required")
-    title = {"brake8": "YOLOv8n", "brake11": "YOLO11n", "turn12": "YOLOv12n"}.get(name, name.title())
-    return title + " · " + (status or (tr("Compiled") if prepared(name) else tr("Not prepared")))
+    bundled = {True: tr("Bundled"), False: tr("Bundle unavailable")}.get(job.bundled.get(name))
+    if not status:
+      if job.ready(name):
+        status = tr("Compiled and usable")
+      elif job.checked.get(name) in ("invalid", "ready"):
+        status = tr("Recompile required")
+      else:
+        status = tr("Not prepared") if name in job.checked else tr("Checking cache")
+    return " · ".join(filter(None, (DETECTOR_TITLES[name], bundled, status)))
 
   def _can_preview(self):
     return (offroad() and not ui_state.params.get_bool("IsDriverViewEnabled")
@@ -270,10 +299,12 @@ class CustomSettingsLayout(Widget):
   def show_event(self):
     super().show_event()
     self._models.open()
+    self._signals.open()
 
   def _render(self, rect):
     self._operations.refresh()
     self._models.refresh()
+    self._signals.refresh()
     for key, action in self._toggles.items():
       if action.get_state() != ui_state.custom[key]:
         action.set_state(bool(ui_state.custom[key]))

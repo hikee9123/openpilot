@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from openpilot.cereal import log
-from openpilot.selfdrive.modeld import model_make, traffic_model
+from openpilot.selfdrive.modeld import dashboard_bundle, model_make, traffic_model
 from openpilot.selfdrive.modeld.traffic_light import Detection, Light, SignalTracker, detect, prepare
 from openpilot.selfdrive.modeld.trafficlightd import available
 from openpilot.selfdrive.ui.custom import display_settings
@@ -184,7 +184,8 @@ def test_checksum_and_defaults(tmp_path, monkeypatch):
 
 def test_bad_download_rejected(tmp_path, monkeypatch):
   monkeypatch.setattr(traffic_model, "CACHE", tmp_path)
-  monkeypatch.setattr(traffic_model.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(b"corrupt"))
+  monkeypatch.setattr(dashboard_bundle, "BUNDLE", tmp_path)
+  monkeypatch.setattr(dashboard_bundle.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(b"corrupt"))
   with pytest.raises(ValueError, match="checksum"):
     traffic_model.fetch("tiny")
   assert not list(tmp_path.iterdir())
