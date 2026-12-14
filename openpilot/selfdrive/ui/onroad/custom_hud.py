@@ -8,6 +8,8 @@ from openpilot.selfdrive.modeld.traffic_light import Light
 from openpilot.selfdrive.ui.custom import display_gear, gps_values, gps_vdop, scc_status
 from openpilot.selfdrive.ui.departure_alert import Departure
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target, model_distance, radar_healthy, track_leads
+from openpilot.selfdrive.ui.onroad.rear_lamps import Lamps
+from openpilot.selfdrive.ui.onroad.vehicle_cues import Cue
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -254,7 +256,23 @@ def _draw_departure(rect, event: Departure):
   _text(detail, x + 16, y + 85, width - 32, 38, rl.WHITE)
 
 
-def draw_custom_hud(rect, targets: dict[str, Target]):
+def _cue_text(cue: Cue):
+  labels = []
+  if cue.slowing:
+    labels.append(tr("Hard deceleration") if cue.hard else tr("Slowing"))
+  if cue.inward:
+    labels.append(tr("Possible cut-in") if cue.merging else tr("Moving inward"))
+  if cue.lamps & Lamps.BRAKE:
+    labels.append(tr("Brake lamps?"))
+  turn = cue.lamps & Lamps.HAZARDS
+  if turn == Lamps.HAZARDS:
+    labels.append(tr("Hazards?"))
+  elif turn:
+    labels.append(tr("Left signal?") if turn == Lamps.LEFT else tr("Right signal?"))
+  return " · ".join(labels), HIGH if cue.hard or cue.merging or cue.lamps & Lamps.BRAKE else CAUTION
+
+
+def draw_custom_hud(rect, targets: dict[str, Target], cues: dict[str, Cue] | None = None):
   display = ui_state.vehicle_display()
   if ui_state.traffic_light is not None and ui_state.custom["SignalDisplay"]:
     _draw_signal(rect, ui_state.traffic_light)
@@ -305,5 +323,6 @@ def draw_custom_hud(rect, targets: dict[str, Target]):
         if target.track_id >= 0:
           detail += f"   #{target.track_id}"
         detail += f"   p{target.probability:.0%}"
-        _text(detail, x + 10, y + 48, 438, 26, LABEL)
+        label, highlight = _cue_text(cues[lane]) if cues and lane in cues else ("", LABEL)
+        _text(label or detail, x + 10, y + 48, 438, 26, highlight if label else LABEL)
       y += 84

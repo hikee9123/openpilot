@@ -1553,3 +1553,51 @@ msgstr "신호 변경 추정"
 #: openpilot/selfdrive/ui/onroad/custom_hud.py
 msgid "Check your signal and surroundings."
 msgstr "내 차로 신호와 주변을 확인하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Vehicle motion estimates"
+msgstr "주변 차량 움직임 추정"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "With vehicle tracking on, show lead deceleration and adjacent vehicles moving toward your lane. These are estimates."
+msgstr "차선별 차량 추적을 켜면 앞차의 감속과 옆 차로 차량의 접근을 추정해 표시합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Rear lamp estimates (experimental)"
+msgstr "주변 차량 후미등 추정 (실험 기능)"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Uses red brightness changes and flashing amber lights in the narrow camera. Requires vehicle tracking. May miss or misread lights."
+msgstr "차선별 차량 추적을 켜면 일반각 영상의 적색 밝기 변화와 황색 점멸을 분석합니다. 실제 점등과 다르거나 놓칠 수 있습니다."
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Hard deceleration"
+msgstr "급감속 추정"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Slowing"
+msgstr "감속 추정"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Possible cut-in"
+msgstr "끼어들기 가능성"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Moving inward"
+msgstr "내 차로 접근"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Brake lamps?"
+msgstr "제동등 추정"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Hazards?"
+msgstr "비상등 추정"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Left signal?"
+msgstr "좌측 점멸 추정"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Right signal?"
+msgstr "우측 점멸 추정"

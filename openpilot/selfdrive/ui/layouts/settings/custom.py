@@ -106,6 +106,8 @@ class CustomSettingsLayout(Widget):
     def toggle(key, title, *description):
       dependent = key.startswith("kegman") and key not in ("kegman", "kegmanBattery")
       def enabled():
+        if key in ("VehicleMotion", "RearLamps"):
+          return bool(ui_state.custom["ShowCarTracking"])
         if key == "SignalTiny":
           return not ui_state.custom["SignalDetection"] and self._models.editable()
         if key == "SignalDetection":
@@ -150,6 +152,10 @@ class CustomSettingsLayout(Widget):
       toggle("ShowCarTracking", tr_noop("Vehicle tracking"),
              tr_noop("Yellow marks your lane, blue the left lane and green the right. Red marks close or rapidly approaching vehicles."),
              tr_noop("Fused matches take priority over camera, then radar. Ties favor the nearest vehicle. Empty lanes show None.")),
+      toggle("VehicleMotion", tr_noop("Vehicle motion estimates"),
+             tr_noop("With vehicle tracking on, show lead deceleration and adjacent vehicles moving toward your lane. These are estimates.")),
+      toggle("RearLamps", tr_noop("Rear lamp estimates (experimental)"),
+             tr_noop("Uses red brightness changes and flashing amber lights in the narrow camera. Requires vehicle tracking. May miss or misread lights.")),
       toggle("DepartureAlert", tr_noop("Departure reminders"),
              tr_noop("Remind me once while stopped in Drive. Always check traffic and signals before moving.")),
       toggle("DepartureLead", tr_noop("Lead vehicle departure"),

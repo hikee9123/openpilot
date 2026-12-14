@@ -1,8 +1,11 @@
+import time
+
 import numpy as np
 import raylib_nb as rl
 from openpilot.cereal import log
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
+from openpilot.selfdrive.ui.departure_alert import camera_monotonic
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
 from openpilot.selfdrive.ui.onroad.custom_hud import draw_camera_fallback, draw_custom_hud, draw_no_camera, draw_signal_box, tracked_vehicles
@@ -10,6 +13,8 @@ from openpilot.selfdrive.ui.onroad.road_feed import RoadFeed, prefer_wide, proje
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer
+from openpilot.selfdrive.ui.onroad.rear_lamps import RoadImage
+from openpilot.selfdrive.ui.onroad.vehicle_cues import VehicleCues
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCameraConfig, view_frame_from_device_frame
@@ -50,6 +55,7 @@ class AugmentedRoadView(CameraView):
     self._content_rect = rl.Rectangle()
 
     self.model_renderer = ModelRenderer()
+    self.vehicle_cues = VehicleCues()
     self._hud_renderer = HudRenderer()
     self.alert_renderer = AlertRenderer()
     self.driver_state_renderer = DriverStateRenderer()
@@ -90,7 +96,8 @@ class AugmentedRoadView(CameraView):
     # Keep the speedometer, alerts and driver monitoring at their original full-screen size.
     rl.begin_scissor_mode(int(full.x), int(full.y), int(full.width), int(full.height))
     self._hud_renderer.render(full)
-    draw_custom_hud(full, targets)
+    cues = self._vehicle_cues(targets, project)
+    draw_custom_hud(full, targets, cues)
     if self._fallback:
       draw_camera_fallback(full, self.stream_type == WIDE_CAM)
     self.alert_renderer.render(full)
@@ -98,7 +105,24 @@ class AugmentedRoadView(CameraView):
     rl.end_scissor_mode()
     self._draw_border(rect)
 
+  def _vehicle_cues(self, targets, project):
+    if not targets or not project or not (ui_state.custom["VehicleMotion"] or ui_state.custom["RearLamps"]):
+      return self.vehicle_cues.clear()
+    now = time.monotonic()
+    sm = ui_state.sm
+    image = None
+    frame = self._feeds[NARROW_ROAD_CAM].frame
+    device = DEVICE_CAMERAS.get((str(sm["deviceState"].deviceType), str(sm["narrowRoadCameraState"].sensor)))
+    calib = sm["extrinsicsCalibration"]
+    if (ui_state.custom["RearLamps"] and frame is not None and device is not None and device.narrow_road.size == (frame.width, frame.height)
+        and calib.height and 0 <= now - sm.recv_time["extrinsicsCalibration"] < .8):
+      client = self._clients[NARROW_ROAD_CAM]
+      image = RoadImage(frame, client.frame_id, camera_monotonic(client.timestamp_eof) * 1e-9,
+                        device.narrow_road.intrinsics @ self.view_from_calib, calib.height[0])
+    return self.vehicle_cues.update(sm, targets, ui_state.custom, now, ui_state.started_time, image)
+
   def _reset_feeds(self):
+    self.vehicle_cues.clear()
     for stream, feed in self._feeds.items():
       feed.discard(self._clients[stream])
     self.frame = None

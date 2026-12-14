@@ -6,6 +6,7 @@ TOGGLES = {
   "kegman": True, "kegmanCPU": True, "kegmanGPULoad": True, "kegmanBattery": True,
   "kegmanGPS": False, "kegmanAngle": False, "kegmanDistance": False, "kegmanSpeed": False,
   "kegmanLag": False, "ShowCarTracking": False, "DUAL_CAMERA_VIEW": False,
+  "VehicleMotion": False, "RearLamps": False,
   "tpms": True, "kegmanEngine": False, "ShowDebugMessage": False, "BrakeLights": True, "StockSccDisplay": True,
   "PedalColors": True, "ParamScreenOffAfterFade": True,
   "DepartureAlert": False, "DepartureLead": True, "DeparturePrediction": False,
