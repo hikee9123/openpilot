@@ -10,7 +10,8 @@ def make_chimes(rate: int) -> dict[Departure, np.ndarray]:
     envelope = np.minimum(t / .012, 1.) * np.exp(-10 * t) * np.minimum((.28 - t) / .04, 1.)
     return (.45 * envelope * np.sin(2 * np.pi * hz * t)).astype(np.float32)
 
-  return {Departure.LEAD: np.concatenate((bell(880), bell(660))), Departure.CHECK: bell(784)}
+  return {Departure.LEAD: np.concatenate((bell(880), bell(660))), Departure.CHECK: bell(784),
+          Departure.SIGNAL: np.concatenate((bell(659), bell(784)))}
 
 
 class DeparturePlayer:
@@ -60,7 +61,8 @@ def preview(volume: int):
     return
   rate = 48000
   tones = make_chimes(rate)
-  samples = np.concatenate((tones[Departure.LEAD], np.zeros(rate // 3, dtype=np.float32), tones[Departure.CHECK]))
+  pause = np.zeros(rate // 3, dtype=np.float32)
+  samples = np.concatenate((tones[Departure.LEAD], pause, tones[Departure.CHECK], pause, tones[Departure.SIGNAL]))
   with sd.OutputStream(channels=1, samplerate=rate, dtype="float32") as stream:
     for i in range(0, len(samples), 2400):
       if not allowed():

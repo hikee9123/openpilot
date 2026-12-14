@@ -4,7 +4,7 @@ import platform
 
 from opendbc.car.structs import car
 from openpilot.common.params import Params
-from openpilot.common.hardware import PC, COMMA_HARDWARE
+from openpilot.common.hardware import PC, COMMA_HARDWARE, HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
@@ -17,6 +17,14 @@ def notcar(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def iscar(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and not CP.notCar
+
+def traffic_lights(started: bool, params: Params, CP: car.CarParams) -> bool:
+  if not iscar(started, params, CP) or HARDWARE.get_device_type() not in ("tici", "tizi"):
+    return False
+  from openpilot.selfdrive.modeld.traffic_model import prepared, selected
+  from openpilot.selfdrive.ui.custom import display_settings
+  settings = display_settings(params.get("CustomParam"))
+  return bool(settings["SignalDetection"]) and prepared(selected(settings))
 
 def recording(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get("EnableLogging") is not False
@@ -89,6 +97,7 @@ procs = [
   PythonProcess("timed", "openpilot.system.timed", always_run, enabled=not PC),
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
+  PythonProcess("trafficlightd", "openpilot.selfdrive.modeld.trafficlightd", traffic_lights, enabled=not PC),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),

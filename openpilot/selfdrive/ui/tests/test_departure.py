@@ -7,7 +7,7 @@ from opendbc.car.structs import CarState, RadarData
 
 from openpilot.cereal import log
 from openpilot.selfdrive.ui.custom import display_settings, fill_ui_settings
-from openpilot.selfdrive.ui.departure_alert import Departure, DepartureAlert, predicted_motion
+from openpilot.selfdrive.ui.departure_alert import Departure, DepartureAlert, current_signal, predicted_motion
 from openpilot.selfdrive.ui.departure_sound import DeparturePlayer, preview
 
 
@@ -55,7 +55,8 @@ class Drive(dict):
         lead.x, lead.y, lead.v = [d + 1.52], [lateral], [speed]
         if track is not None:
           self["radarTracks"].points = [{"trackId": track, "dRel": d, "vRel": speed, "yRel": -lateral}]
-      event = self.detector.update(self, self.now, 1., self.settings)
+      signal = current_signal(self, self.now, 1., self.settings) if "trafficLight" in self else None
+      event = self.detector.update(self, self.now, 1., self.settings, signal)
       if event:
         events.append(event)
     return events

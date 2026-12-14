@@ -50,7 +50,7 @@ struct UICustom @0xda96579883444c35 {
     brakeLights @21 :Bool;
     stockSccDisplay @22 :Bool;
     powerOffSeconds @23 :UInt16;
-    departureChime @24 :UInt8;  # one-shot UI event, 0 silent, 1 lead moved, 2 check surroundings
+    departureChime @24 :UInt8;  # 0 silent, 1 lead moved, 2 predicted motion, 3 observed signal change
     departureVolume @25 :UInt8;
   }
 }
@@ -77,7 +77,19 @@ struct VehicleDisplay @0x80ae746ee2596b11 {
   trace3 @17 :Text;
 }
 
-struct CustomReserved5 @0xa5cd762cd951a455 {
+struct TrafficLight @0xa5cd762cd951a455 {
+  captureMonoTime @0 :UInt64;
+  frameId @1 :UInt32;
+  light @2 :UInt8;  # 0 uncertain, 1 red, 2 green, 3 yellow, 4 left
+  score @3 :Float32;
+  x @4 :Float32;  # normalized narrow-camera box center and size
+  y @5 :Float32;
+  width @6 :Float32;
+  height @7 :Float32;
+  redSince @8 :UInt64;
+  changed @9 :Bool;
+  inferenceMs @10 :Float32;
+  tiny @11 :Bool;
 }
 
 struct CustomReserved6 @0xf98d843bfd7004a3 {

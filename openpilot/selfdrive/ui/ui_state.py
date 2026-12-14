@@ -13,7 +13,8 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
 from openpilot.selfdrive.ui.git_ops import UpdateMonitor
-from openpilot.selfdrive.ui.departure_alert import Departure, DepartureAlert
+from openpilot.selfdrive.ui.departure_alert import Departure, DepartureAlert, current_signal
+from openpilot.selfdrive.modeld.traffic_model import SignalCompiler
 from openpilot.selfdrive.ui.custom import (DisplayFade, OffroadTimer, adjusted_brightness, display_is_current, display_settings,
                                          fill_ui_settings, idle_brightness, recording_active, shutdown_allowed, updated_settings)
 from openpilot.system.ui.lib.application import gui_app
@@ -59,6 +60,8 @@ class UIState:
     self.custom = display_settings(self.params.get("CustomParam"))
     self.power_timer = OffroadTimer()
     self.departure = DepartureAlert()
+    self.traffic_light = None
+    self.signal_compiler: SignalCompiler | None = None
     self.git_monitor = UpdateMonitor(self.params)
     self.model_compiler: ModelCompiler | None = None
     self._next_git_check = 0.
@@ -75,6 +78,7 @@ class UIState:
         "radarTracks",
         "peripheralState",
         "vehicleDisplay",
+        "trafficLight",
         "deviceState",
         "pandaStates",
         "carParams",
@@ -193,7 +197,8 @@ class UIState:
   def _apply_custom(self, raw):
     updated = display_settings(raw)
     previous, self.custom = self.custom, updated
-    if any(updated[k] != previous[k] for k in ("DepartureAlert", "DepartureLead", "DeparturePrediction")):
+    if any(updated[k] != previous[k] for k in ("DepartureAlert", "DepartureLead", "DeparturePrediction",
+                                             "SignalAlerts", "SignalDetection", "SignalTiny", "SignalLeft")):
       self.departure.reset_stop()
     if updated["PowerOffSeconds"] != previous["PowerOffSeconds"]:
       self.power_timer.disarm()
@@ -212,10 +217,12 @@ class UIState:
       self._apply_custom(self.params.get("CustomParam"))
     event = Departure.NONE
     was_visible = self.departure.visible
+    self.traffic_light = current_signal(self.sm, now, self.started_time, self.custom) if self.started else None
     if self.started and self.custom["DepartureAlert"]:
-      event = self.departure.update(self.sm, now, self.started_time, self.custom)
+      event = self.departure.update(self.sm, now, self.started_time, self.custom, self.traffic_light)
     cancelled = was_visible and not self.departure.visible
-    if refresh or ((event or cancelled) and self.custom["DepartureSound"]):
+    sound = self.custom["DepartureSound"] and (event != Departure.SIGNAL or self.custom["SignalChime"])
+    if refresh or ((event or cancelled) and sound):
       if self._custom_pm is None:
         self._custom_pm = messaging.PubMaster(["uICustom"])
       msg = messaging.new_message("uICustom", valid=True)
@@ -223,7 +230,7 @@ class UIState:
       self._custom_seq = (self._custom_seq + 1) % 32768
       info.cmdIdx = self._custom_seq
       fill_ui_settings(info, self.custom)
-      info.departureChime = int(event) if self.custom["DepartureSound"] else 0
+      info.departureChime = int(event) if sound else 0
       self._custom_pm.send("uICustom", msg)
       self._last_custom_publish = now
 
@@ -240,6 +247,7 @@ class UIState:
     # Recheck pending shutdown at 1 Hz while an update is busy or its state is unknown.
     due = self.power_timer.deadline is not None and now >= self.power_timer.deadline
     compiling = self.model_compiler is not None and self.model_compiler.busy
+    compiling = compiling or (self.signal_compiler is not None and self.signal_compiler.busy)
     allowed = due and (refresh or self.power_timer.remaining != 0) and shutdown_allowed(self.params, compiling)
     if self.power_timer.update(now, seconds, ignition=self.ignition, driving=driving, confirmed_offroad=confirmed_offroad,
                                allow_shutdown=allowed):

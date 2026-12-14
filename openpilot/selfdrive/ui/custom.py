@@ -10,6 +10,8 @@ TOGGLES = {
   "PedalColors": True, "ParamScreenOffAfterFade": True,
   "DepartureAlert": False, "DepartureLead": True, "DeparturePrediction": False,
   "DepartureMessage": True, "DepartureSound": True,
+  "SignalDetection": False, "SignalTiny": False, "SignalDisplay": True, "SignalBox": False,
+  "SignalAlerts": False, "SignalChime": False, "SignalLeft": False, "SignalDebug": False, "SignalLog": False,
 }
 # Default, minimum, maximum. Screen fade uses 10-second steps.
 RANGES = {

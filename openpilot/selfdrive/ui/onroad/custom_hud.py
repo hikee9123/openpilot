@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import raylib_nb as rl
 
 from openpilot.common.constants import CV
+from openpilot.selfdrive.modeld.traffic_light import Light
 from openpilot.selfdrive.ui.custom import display_gear, gps_values, gps_vdop, scc_status
 from openpilot.selfdrive.ui.departure_alert import Departure
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target, model_distance, radar_healthy, track_leads
@@ -218,6 +219,26 @@ def _draw_trace(rect, display):
     _text(line[:100], x + 16, y + 9 + 44 * i, width - 32, 34, LABEL if i else rl.WHITE)
 
 
+def draw_signal_box(transform, width, height):
+  signal = ui_state.traffic_light
+  if signal is None or not ui_state.custom["SignalBox"]:
+    return
+  x, y = transform[0, 0] * width * signal.x + transform[0, 2], transform[1, 1] * height * signal.y + transform[1, 2]
+  w, h = transform[0, 0] * width * signal.width, transform[1, 1] * height * signal.height
+  rl.draw_rectangle_lines_ex(rl.Rectangle(float(x-w/2), float(y-h/2), float(w), float(h)), 3, LABEL)
+
+
+def _draw_signal(rect, signal):
+  title, color = {Light.RED: (tr("Red signal"), HIGH), Light.YELLOW: (tr("Yellow signal"), CAUTION),
+                  Light.GREEN: (tr("Green signal"), LANES["RIGHT"]), Light.LEFT: (tr("Left arrow"), LANES["LEFT"])}[signal.light]
+  debug = ui_state.custom["SignalDebug"]
+  x, y = rect.x + rect.width/2 - 178, rect.y + rect.height - 300
+  rl.draw_rectangle_rounded(rl.Rectangle(x, y, 356, 106 if debug else 68), .3, 10, BACKGROUND)
+  _text(title, x + 8, y + 10, 340, 40, color)
+  if debug:
+    _text(f"{signal.score:.0%}   {signal.inferenceMs:.0f} ms", x + 8, y + 61, 340, 30, LABEL)
+
+
 def _draw_departure(rect, event: Departure):
   width = min(800, rect.width - 956)
   if width < 300:
@@ -226,6 +247,8 @@ def _draw_departure(rect, event: Departure):
   lead = event == Departure.LEAD
   title = tr("The vehicle ahead has moved") if lead else tr("Check the traffic signal")
   detail = tr("Check the road ahead") if lead else tr("AI prediction only. Check your surroundings.")
+  if event == Departure.SIGNAL:
+    title, detail = tr("Possible signal change"), tr("Check your signal and surroundings.")
   rl.draw_rectangle_rounded(rl.Rectangle(x, y, width, 148), .25, 10, rl.Color(9, 39, 70, 240))
   _text(title, x + 16, y + 12, width - 32, 55, rl.Color(135, 213, 255, 255))
   _text(detail, x + 16, y + 85, width - 32, 38, rl.WHITE)
@@ -233,6 +256,8 @@ def _draw_departure(rect, event: Departure):
 
 def draw_custom_hud(rect, targets: dict[str, Target]):
   display = ui_state.vehicle_display()
+  if ui_state.traffic_light is not None and ui_state.custom["SignalDisplay"]:
+    _draw_signal(rect, ui_state.traffic_light)
   if display is not None:
     if ui_state.custom["tpms"]:
       _draw_tires(rect, display)

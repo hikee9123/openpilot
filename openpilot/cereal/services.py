@@ -97,6 +97,7 @@ _services: dict[str, tuple] = {
   "customReservedRawData0": (True, 0.),
   "uICustom": (True, 1., 1),
   "vehicleDisplay": (True, 10., 10),
+  "trafficLight": (False, 5.),
 }
 SERVICE_LIST = {name: Service(*vals) for
                 idx, (name, vals) in enumerate(_services.items())}

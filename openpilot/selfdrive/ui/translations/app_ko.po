@@ -1423,8 +1423,8 @@ msgid "PLAY"
 msgstr "재생"
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
-msgid "With ignition off, hear two notes for the lead vehicle and one for the AI reminder."
-msgstr "시동을 끈 상태에서 앞차 출발 알림음 두 음과 AI 신호 확인 알림음 한 음을 차례로 재생합니다."
+msgid "With ignition off, preview lead departure, AI prediction and signal change chimes in order."
+msgstr "시동을 끈 상태에서 앞차 출발, AI 예측, 신호 변경 알림음을 차례로 재생합니다."
 
 #: openpilot/selfdrive/ui/onroad/custom_hud.py
 msgid "The vehicle ahead has moved"
@@ -1441,3 +1441,115 @@ msgstr "전방 신호를 확인하세요"
 #: openpilot/selfdrive/ui/onroad/custom_hud.py
 msgid "AI prediction only. Check your surroundings."
 msgstr "AI 예측입니다. 주변을 직접 확인하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Use OpenLenda Tiny"
+msgstr "OpenLenda Tiny 사용"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Turn detection off to switch models. Off selects Nano. Prepare the model before enabling detection."
+msgstr "신호등 인식을 끈 상태에서 모델을 바꿀 수 있습니다. 이 항목을 끄면 Nano가 선택됩니다. 모델 준비 후 인식을 켜세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Prepare traffic light model"
+msgstr "신호등 모델 준비"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "COMPILE"
+msgstr "컴파일"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "With ignition off, download OpenLenda from GitHub and compile it locally. Internet required on first use."
+msgstr "시동을 끈 상태에서 GitHub의 OpenLenda 모델을 받아 기기에서 컴파일합니다. 처음에는 인터넷 연결이 필요합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Traffic light model"
+msgstr "신호등 인식 모델"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Traffic light detection (experimental)"
+msgstr "신호등 인식 (실험 기능)"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Only while stopped in Drive. The detected signal may belong to another lane. Check the intersection yourself."
+msgstr "D단 정차 중에만 작동합니다. 다른 차로의 신호를 감지할 수 있으니 신호와 주변을 직접 확인하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show detected signal"
+msgstr "신호등 상태 표시"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Outline signal in narrow camera view"
+msgstr "일반각 영상에 신호등 위치 표시"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Signal change reminder"
+msgstr "신호변경 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Requires departure reminders. Uses camera evidence instead of AI motion prediction. No reminder if a lead was seen."
+msgstr "정차 후 출발 알림을 켜세요. AI 움직임 예측 대신 카메라로 신호 변화를 확인합니다. 앞차가 감지된 정차 구간에서는 신호변경 알림을 생략합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Signal change chime"
+msgstr "신호변경 알림음"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Requires signal change reminders and departure chimes."
+msgstr "신호변경 알림과 출발 알림음을 모두 켜야 합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Include left arrows with left blinker"
+msgstr "좌측 방향지시등 사용 시 좌회전 화살표 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show signal confidence and processing time"
+msgstr "신호 인식 신뢰도 및 처리 시간 표시"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Log signal changes without images"
+msgstr "신호 변화 기록 (영상 제외)"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Downloading model"
+msgstr "모델 다운로드 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Compiling model"
+msgstr "모델 컴파일 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Checking model"
+msgstr "모델 검증 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Preparation failed"
+msgstr "준비 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Not prepared"
+msgstr "준비 필요"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Red signal"
+msgstr "적색 신호 감지"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Yellow signal"
+msgstr "황색 신호 감지"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Green signal"
+msgstr "녹색 신호 감지"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Left arrow"
+msgstr "좌회전 화살표 감지"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Possible signal change"
+msgstr "신호 변경 추정"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Check your signal and surroundings."
+msgstr "내 차로 신호와 주변을 확인하세요."

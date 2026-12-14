@@ -1,10 +1,12 @@
 """Read-only departure reminders. A predicted path cannot establish a traffic light's color."""
 import math
+import time
 from enum import IntEnum
 from itertools import pairwise
 
 import numpy as np
 
+from openpilot.selfdrive.modeld.traffic_light import Light
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target, radar_healthy, track_leads
 
 
@@ -12,10 +14,23 @@ class Departure(IntEnum):
   NONE = 0
   LEAD = 1
   CHECK = 2
+  SIGNAL = 3
+
+
+def camera_monotonic(stamp: int) -> int:
+  # camerad uses CLOCK_BOOTTIME, which includes time suspended. Python publishers use monotonic time.
+  clock = getattr(time, "CLOCK_BOOTTIME", None)
+  if clock is not None:
+    offset = time.clock_gettime_ns(clock) - time.monotonic_ns()
+    if offset > 1_000_000:
+      return stamp - offset
+  return stamp
 
 
 def fresh(sm, key: str, now: float, started: float = 0.) -> bool:
   stamp = sm.logMonoTime[key]
+  if key == "narrowRoadCameraState":
+    stamp = camera_monotonic(stamp)
   return (sm.valid[key] and sm.alive[key] and started <= sm.recv_time[key] <= now
           and now - sm.recv_time[key] < .3 and stamp > 0 and int(started * 1e9) <= stamp <= int(now * 1e9)
           and int(now * 1e9) - stamp < 300_000_000)
@@ -28,6 +43,29 @@ def stopped(car) -> bool:
 
 def quiet(ss) -> bool:
   return ss.alertSize == 0 and ss.alertSound == 0
+
+
+def current_signal(sm, now, started, settings):
+  if not (settings["SignalDetection"] and fresh(sm, "trafficLight", now, started)
+          and fresh(sm, "carState", now, started) and stopped(sm["carState"])
+          and fresh(sm, "selfdriveState", now, started) and quiet(sm["selfdriveState"])
+          and fresh(sm, "narrowRoadCameraState", now, started) and fresh(sm, "modelV2", now, started)):
+    return None
+  signal = sm["trafficLight"]
+  stamp = signal.captureMonoTime
+  if (signal.tiny != settings["SignalTiny"] or not int(started * 1e9) <= stamp <= int(now * 1e9) or int(now * 1e9) - stamp >= 450_000_000
+      or signal.light not in (Light.RED, Light.GREEN, Light.YELLOW, Light.LEFT) or not .75 <= signal.score <= 1.
+      or not 0 < signal.x < 1 or not 0 < signal.y < 1 or not 0 < signal.width < 1 or not 0 < signal.height < 1):
+    return None
+  return signal
+
+
+def signal_direction(signal, car, settings):
+  if signal is None or car.rightBlinker:
+    return False
+  if car.leftBlinker:
+    return settings["SignalLeft"] and signal.light == Light.LEFT
+  return signal.light == Light.GREEN
 
 
 def predicted_motion(model) -> bool | None:
@@ -93,7 +131,7 @@ class DepartureAlert:
       self.armed = self.stationary_since is not None and now - self.stationary_since >= .6
     return self.armed and lead.speed >= 2 / 3.6 and lead.distance > self.baseline.distance
 
-  def _observe(self, now, dt, settings, lead, model):
+  def _observe(self, now, dt, settings, lead, model, signal, car):
     if self.stop_since is None:
       self.stop_since = now
 
@@ -104,11 +142,17 @@ class DepartureAlert:
       self.saw_lead = True
       moving = settings["DepartureLead"] and self._lead_moving(lead, now, dt)
       event, hold = Departure.LEAD, .8
-    elif self.saw_lead or not settings["DeparturePrediction"]:
+    elif self.saw_lead:
       # Loss of a lead is never evidence of movement or a signal change.
       self.reset_stop()
       return Departure.NONE
-    else:
+    elif settings["SignalDetection"] and settings["SignalAlerts"]:
+      # Never fill gaps in camera evidence with the driving model's prediction.
+      if (not signal_direction(signal, car, settings) or not signal.changed
+          or not int((self.stop_since - .3) * 1e9) <= signal.redSince <= signal.captureMonoTime - 3_000_000_000):
+        return Departure.NONE
+      moving, event, hold = True, Departure.SIGNAL, 0.
+    elif settings["DeparturePrediction"]:
       motion = predicted_motion(model)
       if not self.armed:
         if motion is False:
@@ -119,6 +163,8 @@ class DepartureAlert:
           self.stationary_since = None
       moving = self.armed and motion is True
       event, hold = Departure.CHECK, 1.5
+    else:
+      return Departure.NONE
 
     if not moving:
       self.moving_since = None
@@ -134,7 +180,7 @@ class DepartureAlert:
     self.until = now + settings["DepartureMessageSeconds"]
     return event
 
-  def update(self, sm, now: float, started: float, settings: dict) -> Departure:
+  def update(self, sm, now: float, started: float, settings: dict, signal=None) -> Departure:
     """Return one pulse per stop. The banner has its own lifetime."""
     if not 0 <= now - self.last_update < .3:
       self.driving_since = None
@@ -179,10 +225,13 @@ class DepartureAlert:
     lead = track_leads(model, tracks, radar, car.vEgo).get("EGO")
     if self.visible:
       # Withdraw an outdated reminder without rearming it at the same stop.
-      if self.visible == Departure.CHECK:
+      if self.visible == Departure.SIGNAL:
+        if lead is not None or not signal_direction(signal, car, settings) or not signal.redSince:
+          self.visible = Departure.NONE
+      elif self.visible == Departure.CHECK:
         if lead is not None or predicted_motion(model) is not True:
           self.visible = Departure.NONE
       elif lead is None or not self._lead_moving(lead, now, dt):
         self.visible = Departure.NONE
       return Departure.NONE
-    return self._observe(now, dt, settings, lead, model)
+    return self._observe(now, dt, settings, lead, model, signal, car)

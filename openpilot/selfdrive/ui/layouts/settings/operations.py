@@ -94,6 +94,7 @@ class Operations:
   def editable(self):
     return (not self.busy and self.monitor.status not in ("requested", "stalled") and offroad()
             and (ui_state.model_compiler is None or not ui_state.model_compiler.busy)
+            and (ui_state.signal_compiler is None or not ui_state.signal_compiler.busy)
             and self.params.get("UpdaterState") in (None, "idle") and not self.params.get_bool("UpdateAvailable"))
 
   def save(self, key, value):

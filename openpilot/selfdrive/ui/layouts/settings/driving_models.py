@@ -120,7 +120,7 @@ class DrivingModels:
             and not any(self.params.get_bool(k) for k in ("UpdateAvailable", "DoShutdown", "DoReboot", "DoUninstall")))
 
   def editable(self):
-    return not self.compiler.busy and self.allowed()
+    return not self.compiler.busy and (ui_state.signal_compiler is None or not ui_state.signal_compiler.busy) and self.allowed()
 
   def open(self):
     self.checked = None

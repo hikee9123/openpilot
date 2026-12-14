@@ -9,6 +9,7 @@ import raylib_nb as rl
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.modeld.traffic_model import SignalCompiler, artifact, prepared, selected
 from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
 from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
@@ -19,7 +20,7 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
-from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, button_item, toggle_item
+from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 
@@ -96,14 +97,23 @@ class CustomSettingsLayout(Widget):
     self._toggles = {}
     self._operations = Operations()
     self._models = DrivingModels(self._operations)
+    self._signals = SignalCompiler(lambda: self._models.allowed() and not self._models.compiler.busy)
+    ui_state.signal_compiler = self._signals
+    self._signal_name = selected(ui_state.custom)
     self._preview_worker: threading.Thread | None = None
     self._preview_failed = False
 
     def toggle(key, title, *description):
       dependent = key.startswith("kegman") and key not in ("kegman", "kegmanBattery")
+      def enabled():
+        if key == "SignalTiny":
+          return not ui_state.custom["SignalDetection"] and self._models.editable()
+        if key == "SignalDetection":
+          return self._models.editable() and (ui_state.custom[key] or prepared(selected(ui_state.custom)))
+        return not dependent or bool(ui_state.custom["kegman"])
+
       item = toggle_item(lambda: tr(title), lambda: " ".join(tr(line) for line in description), bool(ui_state.custom[key]),
-                         lambda value: ui_state.set_custom(key, value),
-                         enabled=lambda: not dependent or bool(ui_state.custom["kegman"]))
+                         lambda value: ui_state.set_custom(key, value), enabled=enabled)
       self._toggles[key] = item.action_item
       return item
 
@@ -152,8 +162,25 @@ class CustomSettingsLayout(Widget):
       ListItem(lambda: tr("Minimum stop time"), action_item=DisplayValue("DepartureStopSeconds")),
       ListItem(lambda: tr("Departure message duration"), action_item=DisplayValue("DepartureMessageSeconds")),
       button_item(lambda: tr("Preview departure chimes"), lambda: tr("RETRY") if self._preview_failed else tr("PLAY"),
-                  lambda: tr("With ignition off, hear two notes for the lead vehicle and one for the AI reminder."),
+                  lambda: tr("With ignition off, preview lead departure, AI prediction and signal change chimes in order."),
                   self._preview, enabled=self._can_preview),
+      toggle("SignalTiny", tr_noop("Use OpenLenda Tiny"),
+             tr_noop("Turn detection off to switch models. Off selects Nano. Prepare the model before enabling detection.")),
+      button_item(lambda: tr("Prepare traffic light model"), lambda: tr("Cancel") if self._signals.busy else tr("COMPILE"),
+                  lambda: tr("With ignition off, download OpenLenda from GitHub and compile it locally. Internet required on first use."),
+                  self._prepare_signal, enabled=lambda: self._signals.busy or self._models.editable()),
+      text_item(lambda: tr("Traffic light model"), self._signal_status),
+      toggle("SignalDetection", tr_noop("Traffic light detection (experimental)"),
+             tr_noop("Only while stopped in Drive. The detected signal may belong to another lane. Check the intersection yourself.")),
+      toggle("SignalDisplay", tr_noop("Show detected signal")),
+      toggle("SignalBox", tr_noop("Outline signal in narrow camera view")),
+      toggle("SignalAlerts", tr_noop("Signal change reminder"),
+             tr_noop("Requires departure reminders. Uses camera evidence instead of AI motion prediction. No reminder if a lead was seen.")),
+      toggle("SignalChime", tr_noop("Signal change chime"),
+             tr_noop("Requires signal change reminders and departure chimes.")),
+      toggle("SignalLeft", tr_noop("Include left arrows with left blinker")),
+      toggle("SignalDebug", tr_noop("Show signal confidence and processing time")),
+      toggle("SignalLog", tr_noop("Log signal changes without images")),
       toggle("DUAL_CAMERA_VIEW", tr_noop("Dual camera view"),
              tr_noop("The wide view is on the left and the road overlay on the right. If a feed stops, the remaining camera fills the screen.")),
       ListItem(lambda: tr("Brightness offset"),
@@ -174,6 +201,23 @@ class CustomSettingsLayout(Widget):
       *self._models.items,
       *self._operations.items,
     ], line_separator=True))
+
+  def _prepare_signal(self):
+    if self._signals.busy:
+      self._signals.cancel.set()
+    else:
+      self._signals.start(selected(ui_state.custom))
+
+  def _signal_status(self):
+    name = selected(ui_state.custom)
+    if name != self._signal_name:
+      self._signals.status = "idle"
+      self._signal_name = name
+    status = {"download": tr("Downloading model"), "compile": tr("Compiling model"), "validate": tr("Checking model"),
+              "failed": tr("Preparation failed"), "cancelled": tr("Compilation cancelled")}.get(self._signals.status)
+    if not status and artifact(name).with_suffix(".failed").exists():
+      status = tr("Recompile required")
+    return name.title() + " · " + (status or (tr("Compiled") if prepared(name) else tr("Not prepared")))
 
   def _can_preview(self):
     return (offroad() and not ui_state.params.get_bool("IsDriverViewEnabled")

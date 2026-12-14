@@ -5,7 +5,7 @@ from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
-from openpilot.selfdrive.ui.onroad.custom_hud import draw_camera_fallback, draw_custom_hud, draw_no_camera, tracked_vehicles
+from openpilot.selfdrive.ui.onroad.custom_hud import draw_camera_fallback, draw_custom_hud, draw_no_camera, draw_signal_box, tracked_vehicles
 from openpilot.selfdrive.ui.onroad.road_feed import RoadFeed, prefer_wide, projection_ready, select_wide
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
@@ -46,6 +46,7 @@ class AugmentedRoadView(CameraView):
     self._calibration_frame = -1
     self._matrix_cache_key: tuple | None = None
     self._cached_matrix: np.ndarray | None = None
+    self._signal_transform: np.ndarray | None = None
     self._content_rect = rl.Rectangle()
 
     self.model_renderer = ModelRenderer()
@@ -82,6 +83,8 @@ class AugmentedRoadView(CameraView):
     self.model_renderer.targets = targets if project else {}
     if project:
       self.model_renderer.render(road)
+      if self.stream_type == NARROW_ROAD_CAM and self._signal_transform is not None:
+        draw_signal_box(self._signal_transform, self.frame.width, self.frame.height)
     rl.end_scissor_mode()
 
     # Keep the speedometer, alerts and driver monitoring at their original full-screen size.
@@ -254,6 +257,7 @@ class AugmentedRoadView(CameraView):
       [0.0, zoom, (h / 2 + y - y_offset) - (cy * zoom)],
       [0.0, 0.0, 1.0]
     ])
+    self._signal_transform = video_transform
     self.model_renderer.set_transform(video_transform @ calib_transform)
 
     return self._cached_matrix
