@@ -19,6 +19,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
+from openpilot.selfdrive.modeld.model_make import ModelCompiler
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
 
 BACKLIGHT_OFFROAD = 65 if HARDWARE.get_device_type() == "mici" else 50
@@ -57,6 +58,7 @@ class UIState:
     self.custom = display_settings(self.params.get("CustomParam"))
     self.power_timer = OffroadTimer()
     self.git_monitor = UpdateMonitor(self.params)
+    self.model_compiler: ModelCompiler | None = None
     self._next_git_check = 0.
     self._custom_pm: messaging.PubMaster | None = None
     self._last_custom_publish = -1.
@@ -199,6 +201,8 @@ class UIState:
     if now >= self._next_git_check:
       self._next_git_check = now + 1.
       self.git_monitor.refresh(now, not self.started and not self.ignition)
+      if self.model_compiler is not None and self.model_compiler.worker is not None and not self.model_compiler.busy:
+        self.model_compiler.poll()
     refresh = now - self._last_custom_publish >= 1.
     if refresh:
       self._apply_custom(self.params.get("CustomParam"))
@@ -224,7 +228,8 @@ class UIState:
                          and sm["pandaStates"][0].harnessStatus != log.PandaState.HarnessStatus.notConnected)
     # Recheck pending shutdown at 1 Hz while an update is busy or its state is unknown.
     due = self.power_timer.deadline is not None and now >= self.power_timer.deadline
-    allowed = due and (refresh or self.power_timer.remaining != 0) and shutdown_allowed(self.params)
+    compiling = self.model_compiler is not None and self.model_compiler.busy
+    allowed = due and (refresh or self.power_timer.remaining != 0) and shutdown_allowed(self.params, compiling)
     if self.power_timer.update(now, seconds, ignition=self.ignition, driving=driving, confirmed_offroad=confirmed_offroad,
                                allow_shutdown=allowed):
       self.params.put_bool("DoShutdown", True)

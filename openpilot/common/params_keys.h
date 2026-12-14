@@ -7,6 +7,7 @@
 
 inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AccessToken", {CLEAR_ON_MANAGER_START | DONT_LOG, STRING}},
+    {"ActiveModelName", {PERSISTENT, STRING}},
     {"AdbEnabled", {PERSISTENT, BOOL}},
     {"AlwaysOnDM", {PERSISTENT, BOOL}},
     {"AlwaysOnDMLock", {PERSISTENT, BOOL}},
@@ -29,6 +30,16 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CurrentBootlog", {PERSISTENT, STRING}},
     {"CurrentRoute", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"CustomParam", {PERSISTENT | DONT_LOG, JSON}},
+    {"CustomModelState", {PERSISTENT | DONT_LOG, JSON}},
+    {"CustomModelLastLoad", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
+    // Legacy model keys remain registered until startup migration reads and removes them.
+    {"CustomModelCache", {PERSISTENT | DONT_LOG, JSON}},
+    {"CustomModelCompileStatus", {PERSISTENT, STRING}},
+    {"CustomModelCompileName", {PERSISTENT, STRING}},
+    {"CustomModelCompileStartedAt", {PERSISTENT, INT}},
+    {"CustomModelCompileFinishedAt", {PERSISTENT, INT}},
+    {"CustomModelCompileError", {PERSISTENT | DONT_LOG, STRING}},
+    {"CustomModelCompileProgress", {PERSISTENT, INT}},
     {"DisableDriverCameraIR", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
     {"DisableLogging", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
     {"EnableLogging", {PERSISTENT, BOOL, "1"}},

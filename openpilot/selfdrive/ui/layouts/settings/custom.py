@@ -4,6 +4,7 @@ from functools import partial
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
+from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
 from openpilot.selfdrive.ui.layouts.settings.operations import Operations
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -84,6 +85,7 @@ class CustomSettingsLayout(Widget):
 
     self._toggles = {}
     self._operations = Operations()
+    self._models = DrivingModels(self._operations)
 
     def toggle(key, title, *description):
       dependent = key.startswith("kegman") and key not in ("kegman", "kegmanBattery")
@@ -143,11 +145,17 @@ class CustomSettingsLayout(Widget):
       ListItem(lambda: tr("Shutdown presets"),
                description=lambda: tr("Hold + or - for 1, 3 or 5 seconds to adjust by 5, 10 or 60 seconds per step."),
                action_item=ShutdownPresets()),
+      *self._models.items,
       *self._operations.items,
     ], line_separator=True))
 
+  def show_event(self):
+    super().show_event()
+    self._models.open()
+
   def _render(self, rect):
     self._operations.refresh()
+    self._models.refresh()
     for key, action in self._toggles.items():
       if action.get_state() != ui_state.custom[key]:
         action.set_state(bool(ui_state.custom[key]))

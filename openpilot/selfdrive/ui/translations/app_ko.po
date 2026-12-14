@@ -1181,3 +1181,191 @@ msgstr "이 브랜치의 업데이트를 준비할까요?"
 #: openpilot/selfdrive/ui/layouts/settings/operations.py
 msgid "Fetch and prune tracking branches for this remote?"
 msgstr "이 원격 저장소를 동기화하고 삭제된 원격 추적 브랜치를 정리할까요?"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Driving model"
+msgstr "주행 모델"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Turn ignition off to compile. The selection applies on the next drive. Crumbly Cheddar is the default."
+msgstr "시동을 끈 상태에서 컴파일하세요. 선택한 모델은 다음 주행부터 적용됩니다. 기본 모델은 Crumbly Cheddar입니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "WAIT"
+msgstr "대기"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Compile status"
+msgstr "컴파일 상태"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Compile log"
+msgstr "컴파일 로그"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Retry compilation"
+msgstr "컴파일 재시도"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "RETRY"
+msgstr "재시도"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Failed"
+msgstr "실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Idle"
+msgstr "대기 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Preparing"
+msgstr "준비 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Checking ONNX"
+msgstr "모델 파일 검사 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Checking cache"
+msgstr "캐시 검사 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Compiling"
+msgstr "컴파일 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Testing compiled file"
+msgstr "컴파일 파일 검사 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Testing inference"
+msgstr "추론 검사 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Checking checksum"
+msgstr "무결성 검사 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Saving selection"
+msgstr "선택 저장 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Interrupted by restart"
+msgstr "재시작으로 작업 중단"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Ignition, connection or update changed"
+msgstr "시동·연결·업데이트 상태 변경으로 중단"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Compilation timed out"
+msgstr "컴파일 시간 초과"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Cannot save model data"
+msgstr "모델 데이터 저장 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Inference validation failed"
+msgstr "초기 추론 검사 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Check model files and Git LFS"
+msgstr "모델 파일 및 Git LFS 확인 필요"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Startup failed. Stock restored"
+msgstr "로딩 실패로 기본 모델 복원"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Recompile required"
+msgstr "재컴파일 필요"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Compiler failed"
+msgstr "컴파일 실패"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Compilation cancelled"
+msgstr "컴파일 취소됨"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Unused cache cleared"
+msgstr "미사용 캐시 정리 완료"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Last model loaded"
+msgstr "마지막으로 불러온 모델"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Cancel compilation"
+msgstr "컴파일 취소"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Recompile selected model"
+msgstr "선택 모델 재컴파일"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "REBUILD"
+msgstr "재컴파일"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Restore Crumbly Cheddar"
+msgstr "기본 모델 복원"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "RESTORE"
+msgstr "복원"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Restore the stock model without compiling?"
+msgstr "컴파일 없이 기본 모델 Crumbly Cheddar로 복원할까요?"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Clear unused model cache"
+msgstr "미사용 모델 캐시 정리"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "CLEAR"
+msgstr "정리"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Delete unused builds? The selected model and ONNX files are kept."
+msgstr "사용하지 않는 컴파일 파일을 삭제할까요? 선택한 모델과 원본 ONNX 파일은 유지됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Selected model cache"
+msgstr "선택 모델 캐시"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Requested model"
+msgstr "요청 모델"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Verified"
+msgstr "검사 완료"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Clearing cache"
+msgstr "캐시 정리 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Cancelling"
+msgstr "취소 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Stock selected"
+msgstr "기본 모델 선택됨"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Compiled"
+msgstr "컴파일 완료"
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Recompile this model and keep the current build until it succeeds?"
+msgstr "이 모델을 다시 컴파일할까요? 성공할 때까지 기존 파일은 유지됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/driving_models.py
+msgid "Confirm"
+msgstr "확인"

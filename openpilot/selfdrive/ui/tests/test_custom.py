@@ -243,6 +243,40 @@ def test_legacy_full_event_decode():
     assert full["userInterface"]["kegmanGPULoad"] == 17
 
 
+def test_model_work_requires_current_panda_and_ignition_off():
+  from types import SimpleNamespace
+  from openpilot.selfdrive.ui.custom import model_offroad
+
+  class Messages(dict):
+    alive = {"pandaStates": True, "deviceState": True}
+    valid = alive.copy()
+    recv_time = {"pandaStates": 9.95, "deviceState": 9.5}
+
+  panda = SimpleNamespace(pandaType=log.PandaState.PandaType.tres, harnessStatus=1, ignitionLine=False, ignitionCan=False)
+  sm = Messages(deviceState=SimpleNamespace(started=False), pandaStates=[panda])
+  assert model_offroad(sm, 10.)
+  for signal in ("pandaStates", "deviceState"):
+    for field in (sm.alive, sm.valid, sm.recv_time):
+      prev = field[signal]
+      field[signal] = False
+      assert not model_offroad(sm, 10.)
+      field[signal] = prev
+  for key, value in (("ignitionLine", True), ("ignitionCan", True), ("pandaType", log.PandaState.PandaType.unknown),
+                     ("harnessStatus", log.PandaState.HarnessStatus.notConnected)):
+    prev = getattr(panda, key)
+    setattr(panda, key, value)
+    assert not model_offroad(sm, 10.)
+    setattr(panda, key, prev)
+  assert not model_offroad(sm, 11.1)
+  sm["deviceState"].started = True
+  assert not model_offroad(sm, 10.)
+  sm["deviceState"].started = False
+  sm["pandaStates"].append(SimpleNamespace(pandaType=panda.pandaType, ignitionCan=True, ignitionLine=False))
+  assert not model_offroad(sm, 10.)
+  sm["pandaStates"].clear()
+  assert not model_offroad(sm, 10.)
+
+
 def test_shutdown_guard():
   from types import SimpleNamespace
   from openpilot.selfdrive.ui.custom import shutdown_allowed
@@ -256,6 +290,9 @@ def test_shutdown_guard():
     values["UpdaterState"] = state
     assert not shutdown_allowed(params)
   values["UpdaterState"] = "idle"
+  assert shutdown_allowed(params)
+  assert not shutdown_allowed(params, compiling=True)
+  values["CustomModelCompileStatus"] = "running"  # a stale disk flag cannot inhibit shutdown
   assert shutdown_allowed(params)
   for key in ("IsEngaged", "DisablePowerDown"):
     values[key] = True
