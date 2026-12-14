@@ -13,6 +13,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
 from openpilot.selfdrive.ui.git_ops import UpdateMonitor
+from openpilot.selfdrive.ui.departure_alert import Departure, DepartureAlert
 from openpilot.selfdrive.ui.custom import (DisplayFade, OffroadTimer, adjusted_brightness, display_is_current, display_settings,
                                          fill_ui_settings, idle_brightness, recording_active, shutdown_allowed, updated_settings)
 from openpilot.system.ui.lib.application import gui_app
@@ -57,6 +58,7 @@ class UIState:
     self.params = Params()
     self.custom = display_settings(self.params.get("CustomParam"))
     self.power_timer = OffroadTimer()
+    self.departure = DepartureAlert()
     self.git_monitor = UpdateMonitor(self.params)
     self.model_compiler: ModelCompiler | None = None
     self._next_git_check = 0.
@@ -191,6 +193,8 @@ class UIState:
   def _apply_custom(self, raw):
     updated = display_settings(raw)
     previous, self.custom = self.custom, updated
+    if any(updated[k] != previous[k] for k in ("DepartureAlert", "DepartureLead", "DeparturePrediction")):
+      self.departure.reset_stop()
     if updated["PowerOffSeconds"] != previous["PowerOffSeconds"]:
       self.power_timer.disarm()
     if updated["ParamAutoScreenOff"] != previous["ParamAutoScreenOff"]:
@@ -206,6 +210,12 @@ class UIState:
     refresh = now - self._last_custom_publish >= 1.
     if refresh:
       self._apply_custom(self.params.get("CustomParam"))
+    event = Departure.NONE
+    was_visible = self.departure.visible
+    if self.started and self.custom["DepartureAlert"]:
+      event = self.departure.update(self.sm, now, self.started_time, self.custom)
+    cancelled = was_visible and not self.departure.visible
+    if refresh or ((event or cancelled) and self.custom["DepartureSound"]):
       if self._custom_pm is None:
         self._custom_pm = messaging.PubMaster(["uICustom"])
       msg = messaging.new_message("uICustom", valid=True)
@@ -213,6 +223,7 @@ class UIState:
       self._custom_seq = (self._custom_seq + 1) % 32768
       info.cmdIdx = self._custom_seq
       fill_ui_settings(info, self.custom)
+      info.departureChime = int(event) if self.custom["DepartureSound"] else 0
       self._custom_pm.send("uICustom", msg)
       self._last_custom_publish = now
 
@@ -300,6 +311,7 @@ class UIState:
 
     # Handle onroad/offroad transition
     if self.started != self._started_prev or self.sm.frame == 1:
+      self.departure = DepartureAlert()
       self.status = UIStatus.DISENGAGED
       if self.started:
         self._started_frame = self.sm.frame

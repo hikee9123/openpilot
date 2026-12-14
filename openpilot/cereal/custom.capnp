@@ -50,6 +50,8 @@ struct UICustom @0xda96579883444c35 {
     brakeLights @21 :Bool;
     stockSccDisplay @22 :Bool;
     powerOffSeconds @23 :UInt16;
+    departureChime @24 :UInt8;  # one-shot UI event, 0 silent, 1 lead moved, 2 check surroundings
+    departureVolume @25 :UInt8;
   }
 }
 

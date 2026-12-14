@@ -1,19 +1,25 @@
+import subprocess
+import sys
+import threading
 import time
 from functools import partial
 
 import raylib_nb as rl
 
+from openpilot.common.basedir import BASEDIR
+from openpilot.common.realtime import drop_realtime
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
 from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
-from openpilot.selfdrive.ui.layouts.settings.operations import Operations
+from openpilot.selfdrive.ui.layouts.settings.operations import Operations, offroad
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.label import gui_label
-from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, toggle_item
+from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, button_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 
@@ -61,6 +67,8 @@ class DisplayValue(ItemAction):
 
   def adjust(self, step):
     _, low, high = RANGES[self.key]
+    if self.key == "DepartureVolume":
+      step *= 5
     value = min(high, max(low, ui_state.custom[self.key] + step))
     if value != ui_state.custom[self.key]:
       ui_state.set_custom(self.key, value)
@@ -72,6 +80,8 @@ class DisplayValue(ItemAction):
     value = ui_state.custom[self.key]
     if self.key == "ParamBrightness":
       text = f"{value:+d}"
+    elif self.key == "DepartureVolume":
+      text = f"{value}%"
     else:
       seconds = value * 10 if self.key == "ParamAutoScreenOff" else value
       text = tr("{} s").format(seconds) if seconds else tr("Off")
@@ -86,6 +96,8 @@ class CustomSettingsLayout(Widget):
     self._toggles = {}
     self._operations = Operations()
     self._models = DrivingModels(self._operations)
+    self._preview_worker: threading.Thread | None = None
+    self._preview_failed = False
 
     def toggle(key, title, *description):
       dependent = key.startswith("kegman") and key not in ("kegman", "kegmanBattery")
@@ -128,6 +140,20 @@ class CustomSettingsLayout(Widget):
       toggle("ShowCarTracking", tr_noop("Vehicle tracking"),
              tr_noop("Yellow marks your lane, blue the left lane and green the right. Red marks close or rapidly approaching vehicles."),
              tr_noop("Fused matches take priority over camera, then radar. Ties favor the nearest vehicle. Empty lanes show None.")),
+      toggle("DepartureAlert", tr_noop("Departure reminders"),
+             tr_noop("Remind me once while stopped in Drive. Always check traffic and signals before moving.")),
+      toggle("DepartureLead", tr_noop("Lead vehicle departure"),
+             tr_noop("Notify me when the stopped vehicle ahead starts moving away.")),
+      toggle("DeparturePrediction", tr_noop("AI reminder to check the signal"),
+             tr_noop("Without a lead vehicle, use a change in predicted motion. This does not detect a green light and can be wrong.")),
+      toggle("DepartureMessage", tr_noop("Show departure messages")),
+      toggle("DepartureSound", tr_noop("Play departure chimes")),
+      ListItem(lambda: tr("Departure chime volume"), action_item=DisplayValue("DepartureVolume")),
+      ListItem(lambda: tr("Minimum stop time"), action_item=DisplayValue("DepartureStopSeconds")),
+      ListItem(lambda: tr("Departure message duration"), action_item=DisplayValue("DepartureMessageSeconds")),
+      button_item(lambda: tr("Preview departure chimes"), lambda: tr("RETRY") if self._preview_failed else tr("PLAY"),
+                  lambda: tr("With ignition off, hear two notes for the lead vehicle and one for the AI reminder."),
+                  self._preview, enabled=self._can_preview),
       toggle("DUAL_CAMERA_VIEW", tr_noop("Dual camera view"),
              tr_noop("The wide view is on the left and the road overlay on the right. If a feed stops, the remaining camera fills the screen.")),
       ListItem(lambda: tr("Brightness offset"),
@@ -148,6 +174,28 @@ class CustomSettingsLayout(Widget):
       *self._models.items,
       *self._operations.items,
     ], line_separator=True))
+
+  def _can_preview(self):
+    return (offroad() and not ui_state.params.get_bool("IsDriverViewEnabled")
+            and (self._preview_worker is None or not self._preview_worker.is_alive()))
+
+  def _preview(self):
+    if not self._can_preview():
+      return
+    volume = str(ui_state.custom["DepartureVolume"])
+    self._preview_failed = False
+
+    def play():
+      try:
+        drop_realtime()
+        subprocess.run([sys.executable, "-m", "openpilot.selfdrive.ui.departure_sound", volume], cwd=BASEDIR,
+                       check=True, timeout=6, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+      except (OSError, subprocess.SubprocessError):
+        self._preview_failed = True
+        cloudlog.exception("Departure chime preview failed")
+
+    self._preview_worker = threading.Thread(target=play, daemon=True)
+    self._preview_worker.start()
 
   def show_event(self):
     super().show_event()

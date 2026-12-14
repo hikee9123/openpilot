@@ -5,6 +5,7 @@ import raylib_nb as rl
 
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.custom import display_gear, gps_values, gps_vdop, scc_status
+from openpilot.selfdrive.ui.departure_alert import Departure
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target, model_distance, radar_healthy, track_leads
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, gui_app
@@ -217,6 +218,19 @@ def _draw_trace(rect, display):
     _text(line[:100], x + 16, y + 9 + 44 * i, width - 32, 34, LABEL if i else rl.WHITE)
 
 
+def _draw_departure(rect, event: Departure):
+  width = min(800, rect.width - 956)
+  if width < 300:
+    width = rect.width - 48
+  x, y = rect.x + (rect.width - width) / 2, rect.y + rect.height - 174
+  lead = event == Departure.LEAD
+  title = tr("The vehicle ahead has moved") if lead else tr("Check the traffic signal")
+  detail = tr("Check the road ahead") if lead else tr("AI prediction only. Check your surroundings.")
+  rl.draw_rectangle_rounded(rl.Rectangle(x, y, width, 148), .25, 10, rl.Color(9, 39, 70, 240))
+  _text(title, x + 16, y + 12, width - 32, 55, rl.Color(135, 213, 255, 255))
+  _text(detail, x + 16, y + 85, width - 32, 38, rl.WHITE)
+
+
 def draw_custom_hud(rect, targets: dict[str, Target]):
   display = ui_state.vehicle_display()
   if display is not None:
@@ -224,7 +238,9 @@ def draw_custom_hud(rect, targets: dict[str, Target]):
       _draw_tires(rect, display)
     if ui_state.custom["StockSccDisplay"]:
       _draw_scc(rect, display)
-  if ui_state.custom["ShowDebugMessage"]:
+  if ui_state.custom["DepartureAlert"] and ui_state.custom["DepartureMessage"] and ui_state.departure.visible:
+    _draw_departure(rect, ui_state.departure.visible)
+  elif ui_state.custom["ShowDebugMessage"]:
     _draw_trace(rect, display)
 
   if ui_state.custom["kegman"]:

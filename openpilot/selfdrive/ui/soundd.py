@@ -10,6 +10,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.ui.departure_sound import DeparturePlayer
 
 from openpilot.system import micd
 from openpilot.common.hardware import HARDWARE
@@ -76,6 +77,7 @@ def check_selfdrive_timeout_alert(sm):
 class Soundd:
   def __init__(self):
     self.load_sounds()
+    self.departure = DeparturePlayer(SAMPLE_RATE)
 
     self.current_alert = AudibleAlert.none
     self.current_sound = AudibleAlert.none
@@ -109,7 +111,10 @@ class Soundd:
 
     ret = np.zeros(frames, dtype=np.float32)
 
-    if self.current_alert != AudibleAlert.none:
+    if self.current_alert == AudibleAlert.none:
+      self.departure.render(ret)
+    else:
+      self.departure.clip = None
       num_loops = sound_list[self.current_alert][1]
       sound_data = self.loaded_sounds[self.current_sound]
       written_frames = 0
@@ -183,7 +188,7 @@ class Soundd:
     import sounddevice as sd
     micd.patch_sounddevice(sd)
 
-    sm = messaging.SubMaster(['selfdriveState', 'soundPressure'])
+    sm = messaging.SubMaster(['selfdriveState', 'soundPressure', 'carState', 'uICustom'])
 
     with self.get_stream(sd) as stream:
       rk = Ratekeeper(20)
@@ -199,6 +204,7 @@ class Soundd:
             self.current_volume = self.calculate_volume(float(self.spl_filter_weighted.x))
 
         self.get_audible_alert(sm)
+        self.departure.update(sm, time.monotonic(), self.current_alert != AudibleAlert.none)
 
         if self.current_alert in critical_max_sounds:
           elapsed = time.monotonic() - self.ramp_start_time

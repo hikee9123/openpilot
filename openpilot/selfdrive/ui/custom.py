@@ -8,12 +8,15 @@ TOGGLES = {
   "kegmanLag": False, "ShowCarTracking": False, "DUAL_CAMERA_VIEW": False,
   "tpms": True, "kegmanEngine": False, "ShowDebugMessage": False, "BrakeLights": True, "StockSccDisplay": True,
   "PedalColors": True, "ParamScreenOffAfterFade": True,
+  "DepartureAlert": False, "DepartureLead": True, "DeparturePrediction": False,
+  "DepartureMessage": True, "DepartureSound": True,
 }
 # Default, minimum, maximum. Screen fade uses 10-second steps.
 RANGES = {
   "ParamBrightness": (-12, -20, 5),
   "ParamAutoScreenOff": (8, 0, 120),
   "PowerOffSeconds": (0, 0, 3600),
+  "DepartureVolume": (50, 10, 100), "DepartureStopSeconds": (3, 1, 10), "DepartureMessageSeconds": (3, 1, 10),
 }
 
 
@@ -127,6 +130,7 @@ def fill_ui_settings(info, settings):
   info.pedalColors = bool(settings["PedalColors"])
   info.screenOffAfterFade = bool(settings["ParamScreenOffAfterFade"])
   info.powerOffSeconds = int(settings["PowerOffSeconds"])
+  info.departureVolume = int(settings["DepartureVolume"])
 
 
 def adjusted_brightness(base: float, offset: int) -> float:

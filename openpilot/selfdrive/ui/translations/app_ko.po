@@ -1369,3 +1369,75 @@ msgstr "이 모델을 다시 컴파일할까요? 성공할 때까지 기존 파�
 #: openpilot/selfdrive/ui/layouts/settings/driving_models.py
 msgid "Confirm"
 msgstr "확인"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Departure reminders"
+msgstr "정차 후 출발 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Remind me once while stopped in Drive. Always check traffic and signals before moving."
+msgstr "D단 정차 중 한 번만 알립니다. 출발 전 반드시 신호와 주변 상황을 직접 확인하세요."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Lead vehicle departure"
+msgstr "앞차 출발 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Notify me when the stopped vehicle ahead starts moving away."
+msgstr "정차해 있던 앞차가 움직여 거리가 벌어지면 알립니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "AI reminder to check the signal"
+msgstr "AI 신호 확인 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Without a lead vehicle, use a change in predicted motion. This does not detect a green light and can be wrong."
+msgstr "앞차가 없을 때 주행 모델의 움직임 예측이 바뀌면 알립니다. 녹색 신호를 직접 감지하지 않으며 오알림이 발생할 수 있습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Show departure messages"
+msgstr "출발 알림 메시지 표시"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Play departure chimes"
+msgstr "출발 알림음 사용"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Departure chime volume"
+msgstr "출발 알림음 크기"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Minimum stop time"
+msgstr "최소 정차 시간"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Departure message duration"
+msgstr "출발 메시지 표시 시간"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Preview departure chimes"
+msgstr "출발 알림음 미리 듣기"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "PLAY"
+msgstr "재생"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "With ignition off, hear two notes for the lead vehicle and one for the AI reminder."
+msgstr "시동을 끈 상태에서 앞차 출발 알림음 두 음과 AI 신호 확인 알림음 한 음을 차례로 재생합니다."
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "The vehicle ahead has moved"
+msgstr "앞차가 출발했습니다"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Check the road ahead"
+msgstr "전방을 확인하세요"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "Check the traffic signal"
+msgstr "전방 신호를 확인하세요"
+
+#: openpilot/selfdrive/ui/onroad/custom_hud.py
+msgid "AI prediction only. Check your surroundings."
+msgstr "AI 예측입니다. 주변을 직접 확인하세요."
