@@ -1,4 +1,4 @@
-"""Offroad-only installer for optional OpenLenda detectors. Never changes the driving model."""
+"""Offroad-only installer for optional dashboard detectors. Never changes the driving model."""
 import json
 import logging
 import os
@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.selfdrive.modeld.lamp_models import GRAPHS, SIZE, SOURCES, assemble
 from openpilot.selfdrive.modeld.model_selection import STOCK, QCOM_FLAGS, TINYGRAD, build_id, digest
 
 LOG = logging.getLogger(__name__)
@@ -28,13 +29,13 @@ def selected(settings):
 
 
 def artifact(name):
-  if name not in MODELS:
+  if name not in MODELS and name not in GRAPHS:
     raise ValueError(name)
   return CACHE / f"{name}.pkl"
 
 
 def fingerprint(name):
-  return {"source": MODELS[name][1], "compiler": build_id(STOCK)}
+  return {"source": GRAPHS[name] if name in GRAPHS else MODELS[name][1], "compiler": build_id(STOCK)}
 
 
 def prepared(name):
@@ -51,42 +52,54 @@ def verified_path(name):
 
 
 def fetch(name):
-  size, sha = MODELS[name]
+  if name in SOURCES:
+    url, size, _ = SOURCES[name]
+    sha = GRAPHS[name]
+  else:
+    url = f"{RELEASE}/openlenda_{name}.onnx"
+    size, sha = MODELS[name]
   path = CACHE / f"{name}.onnx"
   if path.is_file() and digest(path) == sha:
     return
   temp = path.with_suffix(".part")
   try:
-    with urllib.request.urlopen(f"{RELEASE}/openlenda_{name}.onnx", timeout=30) as response:
+    with urllib.request.urlopen(url, timeout=30) as response:
       data = response.read(size + 1)
-    temp.write_bytes(data)
+    temp.write_bytes(assemble(name, data) if name in GRAPHS else data)
     if len(data) != size or digest(temp) != sha:
-      raise ValueError("OpenLenda checksum mismatch")
+      raise ValueError("Detector checksum mismatch")
     temp.replace(path)
   finally:
     temp.unlink(missing_ok=True)
 
 
-def load_detector(path):
+def load_detector(path, name=None):
   import numpy as np
   from tinygrad_repo.examples.openpilot.helpers import allocate_inputs, load_pickle
 
   jit = load_pickle(path, out_of_band=True)
-  for key, field, shape in (("input_specs", "images", (1, 3, 416, 416)), ("output_specs", "output", (1, 3549, 13))):
+  lamp = name in GRAPHS
+  size = SIZE if lamp else 416
+  output = "heads" if lamp else "output"
+  output_shape = (1, 2100, 67 if name == "turn12" else 66) if lamp else (1, 3549, 13)
+  for key, field, shape in (("input_specs", "images", (1, 3, size, size)), ("output_specs", output, output_shape)):
     specs = jit[key]
     if set(specs) != {field} or tuple(specs[field][0]) != shape or np.dtype(specs[field][1]) != np.float32:
-      raise ValueError("Unexpected OpenLenda tensor layout")
+      raise ValueError("Unexpected detector tensor layout")
   outputs = allocate_inputs(jit["output_specs"])
 
   def infer(image):
     inputs = allocate_inputs(jit["input_specs"], lambda arrays: np.copyto(arrays["images"], image))
     jit["run"](output_buffers=outputs, **inputs)
-    result = outputs["output"].numpy()[0]
-    if not np.isfinite(result).all() or np.any((result[:, 4:] < 0) | (result[:, 4:] > 1)):
+    result = outputs[output].numpy()[0]
+    if not np.isfinite(result).all() or (not lamp and np.any((result[:, 4:] < 0) | (result[:, 4:] > 1))):
       raise ValueError("Invalid detector output")
     return result
 
-  infer(np.full((1, 3, 416, 416), 114, dtype=np.float32))
+  sample = infer(np.full((1, 3, size, size), 114 / 255 if lamp else 114, dtype=np.float32))
+  if lamp:
+    from openpilot.selfdrive.modeld.lamp_models import validate_logits
+    validate_logits(name, sample)
   return infer
 
 
@@ -96,14 +109,16 @@ class SignalCompiler:
     self.worker: threading.Thread | None = None
     self.cancel = threading.Event()
     self.status = "idle"
+    self.name = None
 
   @property
   def busy(self):
     return self.worker is not None and self.worker.is_alive()
 
   def start(self, name):
-    if self.busy or name not in MODELS or not self.allowed():
+    if self.busy or (name not in MODELS and name not in GRAPHS) or not self.allowed():
       return
+    self.name = name
     self.cancel.clear()
     self.worker = threading.Thread(target=self._run, args=(name,), daemon=True, name="signal-compile")
     self.worker.start()
@@ -173,11 +188,11 @@ if __name__ == "__main__":
     fetch(model)
   elif job == "compile":
     source = CACHE / f"{model}.onnx"
-    if digest(source) != MODELS[model][1]:
+    if digest(source) != fingerprint(model)["source"]:
       raise SystemExit("Wrong model checksum")
     os.execv(sys.executable, [sys.executable, str(TINYGRAD / "examples/openpilot/compile_onnx.py"),
                               str(source), str(target), "--out-of-band", "--benchmark-runs", "1"])
   elif job == "validate":
-    load_detector(target)
+    load_detector(target, model)
   else:
     raise SystemExit("Unknown operation")

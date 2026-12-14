@@ -2,12 +2,14 @@
 import math
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 import numpy as np
 
+from openpilot.selfdrive.modeld.lamp_models import enabled_models
 from openpilot.selfdrive.ui.departure_alert import camera_monotonic, fresh, quiet
+from openpilot.selfdrive.ui.onroad.lamp_evidence import Evidence, assignments
 from openpilot.selfdrive.ui.onroad.lead_tracking import Target, radar_healthy
 from openpilot.selfdrive.ui.onroad.rear_lamps import LampHistory, Lamps, RoadImage
 
@@ -19,6 +21,7 @@ class Cue:
   inward: bool = False
   merging: bool = False
   lamps: Lamps = Lamps.NONE
+  ai: Lamps = Lamps.NONE
 
 
 @dataclass(frozen=True)
@@ -58,6 +61,7 @@ class Track:
   lights: LampHistory = field(default_factory=LampHistory)
   lamps: Lamps = Lamps.NONE
   lamp_time: float = -1.
+  evidence: dict[str, Evidence] = field(default_factory=dict)
 
   def motion(self):
     latest = self.history[-1]
@@ -101,6 +105,30 @@ class VehicleCues:
     self.cues.clear()
     self.last_frame = -1
     return {}
+
+  def _apply_ai(self, sm, names, image, now, started):
+    for track in self.tracks.values():
+      for name in list(track.evidence):
+        if name not in names or image is None or now - track.evidence[name].stamp > .55:
+          del track.evidence[name]
+    if not names or image is None:
+      return
+    key = "rearLampPredictions"
+    if fresh(sm, key, now, started):
+      msg = sm[key]
+      stamp = msg.captureMonoTime * 1e-9
+      if (msg.model in names and started <= stamp <= now and now - stamp < .28 and len(msg.boxes) <= 16
+          and any(msg.model not in t.evidence or t.evidence[msg.model].frame < msg.frameId for t in self.tracks.values())):
+        states = assignments(self.tracks, image, sm["modelV2"].position, msg)
+        for lane, track in self.tracks.items():
+          track.evidence.setdefault(msg.model, Evidence()).observe(stamp, msg.frameId, states.get(lane))
+    for lane, track in self.tracks.items():
+      ai = Lamps.NONE
+      for name, evidence in track.evidence.items():
+        ai |= evidence.estimate(now, name == "turn12", track)
+      cue = self.cues[lane]
+      if ai:
+        self.cues[lane] = replace(cue, lamps=cue.lamps | ai, ai=ai)
 
   def update(self, sm, targets, settings, now, started, image: RoadImage | None) -> dict[str, Cue]:
     motion, lights = settings["VehicleMotion"], settings["RearLamps"]
@@ -164,4 +192,5 @@ class VehicleCues:
           image = None
       cues[lane] = Cue(slowing, slowing and decel >= 3.5, closing, closing and gap <= 1.15 and gap / inward < 2., track.lamps)
     self.tracks, self.cues = tracks, cues
+    self._apply_ai(sm, enabled_models(settings), image, now, started)
     return cues

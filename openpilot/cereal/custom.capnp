@@ -92,7 +92,19 @@ struct TrafficLight @0xa5cd762cd951a455 {
   tiny @11 :Bool;
 }
 
-struct CustomReserved6 @0xf98d843bfd7004a3 {
+struct RearLampPredictions @0xf98d843bfd7004a3 {
+  captureMonoTime @0 :UInt64;
+  frameId @1 :UInt32;
+  model @2 :Text;
+  boxes @3 :List(Box);
+  struct Box {
+    x @0 :Float32;  # normalized center in the narrow frame
+    y @1 :Float32;
+    width @2 :Float32;
+    height @3 :Float32;
+    score @4 :Float32;
+    state @5 :UInt8;  # brake 0 off, 1 on. turn 0 right, 1 left, 2 off
+  }
 }
 
 struct CustomReserved7 @0xb86e6369214c01c8 {

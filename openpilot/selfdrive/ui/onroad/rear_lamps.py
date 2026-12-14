@@ -39,7 +39,7 @@ class RoadImage:
   projection: np.ndarray
   camera_height: float
 
-  def measure(self, target: Target, path) -> Reading | None:
+  def project(self, target: Target, path):
     buf = self.frame
     distance = target.distance + RADAR_TO_CAMERA
     if (not 7 <= distance <= 50 or not .7 <= self.camera_height <= 2.4 or len(path.x) < 2 or len(path.x) != len(path.z)
@@ -55,6 +55,14 @@ class RoadImage:
     if (x.min() < 0 or y.min() < 0 or x.max() >= buf.width - 1 or y.max() >= buf.height - 1
         or x[1] - x[0] < 54 or y[2] - y[0] < 30 or buf.stride < buf.width or buf.uv_offset < buf.stride * buf.height):
       return None
+    return distance, ground, x, y
+
+  def measure(self, target: Target, path) -> Reading | None:
+    projection = self.project(target, path)
+    if projection is None:
+      return None
+    distance, ground, _, _ = projection
+    buf = self.frame
     # Use the full projective transform, including camera roll.
     xyz = (self.projection[:, 0, None, None] * distance + self.projection[:, 1, None, None] * (ACROSS - target.lateral)
            + self.projection[:, 2, None, None] * (ground - ABOVE))

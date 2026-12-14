@@ -19,9 +19,9 @@ GRID = np.concatenate([np.indices((SIZE // s, SIZE // s))[::-1].reshape(2, -1).T
 SCALE = np.concatenate([np.full(((SIZE // s) ** 2, 1), s) for s in STRIDES])
 
 
-def prepare(buf):
+def prepare(buf, size=SIZE):
   """Sample the padded NV12 planes directly into a top-left letterboxed BGR tensor."""
-  scale = SIZE / max(buf.width, buf.height)
+  scale = size / max(buf.width, buf.height)
   w, h = int(buf.width * scale), int(buf.height * scale)
   x = ((np.arange(w) + .5) * buf.width / w).astype(int)
   y = ((np.arange(h) + .5) * buf.height / h).astype(int)[:, None]
@@ -30,7 +30,7 @@ def prepare(buf):
   uv = buf.uv_offset + y // 2 * buf.stride + (x & ~1)
   u = data[uv].astype(np.float32) - 128
   v = data[uv + 1].astype(np.float32) - 128
-  result = np.full((1, 3, SIZE, SIZE), 114, dtype=np.float32)
+  result = np.full((1, 3, size, size), 114, dtype=np.float32)
   result[0, :, :h, :w] = np.clip([lum + 2.03211*u, lum - .39465*u - .58060*v, lum + 1.13983*v], 0, 255)
   return result
 

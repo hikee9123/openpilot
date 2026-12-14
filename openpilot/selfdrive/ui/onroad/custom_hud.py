@@ -263,12 +263,12 @@ def _cue_text(cue: Cue):
   if cue.inward:
     labels.append(tr("Possible cut-in") if cue.merging else tr("Moving inward"))
   if cue.lamps & Lamps.BRAKE:
-    labels.append(tr("Brake lamps?"))
+    labels.append(("AI " if cue.ai & Lamps.BRAKE else "") + tr("Brake lamps?"))
   turn = cue.lamps & Lamps.HAZARDS
   if turn == Lamps.HAZARDS:
     labels.append(tr("Hazards?"))
   elif turn:
-    labels.append(tr("Left signal?") if turn == Lamps.LEFT else tr("Right signal?"))
+    labels.append(("AI " if cue.ai & turn else "") + (tr("Left signal?") if turn == Lamps.LEFT else tr("Right signal?")))
   return " · ".join(labels), HIGH if cue.hard or cue.merging or cue.lamps & Lamps.BRAKE else CAUTION
 
 

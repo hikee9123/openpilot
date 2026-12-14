@@ -26,6 +26,14 @@ def traffic_lights(started: bool, params: Params, CP: car.CarParams) -> bool:
   settings = display_settings(params.get("CustomParam"))
   return bool(settings["SignalDetection"]) and prepared(selected(settings))
 
+def rear_lamps(started: bool, params: Params, CP: car.CarParams) -> bool:
+  if not iscar(started, params, CP) or HARDWARE.get_device_type() not in ("tici", "tizi"):
+    return False
+  from openpilot.selfdrive.modeld.lamp_models import enabled_models
+  from openpilot.selfdrive.modeld.traffic_model import prepared
+  from openpilot.selfdrive.ui.custom import display_settings
+  return any(prepared(name) for name in enabled_models(display_settings(params.get("CustomParam"))))
+
 def recording(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get("EnableLogging") is not False
 
@@ -98,6 +106,7 @@ procs = [
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
   PythonProcess("trafficlightd", "openpilot.selfdrive.modeld.trafficlightd", traffic_lights, enabled=not PC),
+  PythonProcess("rear_lampd", "openpilot.selfdrive.modeld.rear_lampd", rear_lamps, enabled=not PC),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),

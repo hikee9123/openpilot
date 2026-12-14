@@ -2660,7 +2660,7 @@ struct Event {
     uICustom @110 :Custom.UICustom;
     vehicleDisplay @111 :Custom.VehicleDisplay;
     trafficLight @112 :Custom.TrafficLight;
-    customReserved6 @113 :Custom.CustomReserved6;
+    rearLampPredictions @113 :Custom.RearLampPredictions;
     customReserved7 @114 :Custom.CustomReserved7;
     customReserved8 @115 :Custom.CustomReserved8;
     customReserved9 @116 :Custom.CustomReserved9;

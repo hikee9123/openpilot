@@ -79,6 +79,7 @@ class UIState:
         "peripheralState",
         "vehicleDisplay",
         "trafficLight",
+        "rearLampPredictions",
         "deviceState",
         "pandaStates",
         "carParams",
