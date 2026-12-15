@@ -2,6 +2,7 @@ from openpilot.cereal import log
 from opendbc.car.structs import car
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.car_helpers import interfaces
+from opendbc.car.hyundai.community import main_steering_enabled
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
 
@@ -13,9 +14,36 @@ EventName = log.OnroadEvent.EventName
 NetworkLocation = structs.CarParams.NetworkLocation
 
 
+class MainSteering:
+  """One physical MAIN press followed by an OFF -> ON transition, independent of stock ACC."""
+  def __init__(self):
+    self.cooldown = int(5 / DT_CTRL)
+    self.pending = 0
+    self.active = False
+
+  def update(self, CS, prev):
+    if (not CS.canValid or CS.parkingBrake or CS.doorOpen or CS.seatbeltUnlatched or CS.gearShifter != GearShifter.drive):
+      self.cooldown = int(5 / DT_CTRL)
+    cancel = any(b.type == ButtonType.cancel and b.pressed for b in CS.buttonEvents)
+    if (self.cooldown or cancel or CS.brakePressed or CS.regenBraking or CS.accFaulted or
+        CS.cruiseState.enabled or prev.cruiseState.enabled or not prev.canValid):
+      self.cooldown = max(0, self.cooldown - 1)
+      self.active = False
+      self.pending = 0
+      return False
+
+    if not prev.cruiseState.available and any(b.type == ButtonType.mainCruise and b.pressed for b in CS.buttonEvents):
+      self.pending = int(0.16 / DT_CTRL)
+    engage = CS.cruiseState.available and not prev.cruiseState.available and self.pending > 0 and not CS.blockPcmEnable
+    self.pending = 0 if CS.cruiseState.available else max(0, self.pending - 1)
+    self.active = engage or (self.active and CS.cruiseState.available)
+    return engage
+
+
 class CarEvents:
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
+    self.main_steering = MainSteering() if main_steering_enabled(CP) else None
 
     self.steering_unpressed = 0
     self.low_speed_alert = False
@@ -182,9 +210,15 @@ class CarEvents:
     # we engage when pcm is active (rising edge)
     # enabling can optionally be blocked by the car interface
     if pcm_enable:
-      if CS.cruiseState.enabled and not CS_prev.cruiseState.enabled and not CS.blockPcmEnable:
-        events.add(EventName.pcmEnable)
-      elif not CS.cruiseState.enabled:
+      was_steering_only = self.main_steering is not None and self.main_steering.active
+      if self.main_steering is not None and self.main_steering.update(CS, CS_prev):
+        events.add(EventName.buttonEnable)
+      elif CS.cruiseState.enabled and not CS_prev.cruiseState.enabled:
+        if not CS.blockPcmEnable:
+          events.add(EventName.pcmEnable)
+        elif was_steering_only:
+          events.add(EventName.pcmDisable)
+      elif not CS.cruiseState.enabled and not (self.main_steering is not None and self.main_steering.active):
         events.add(EventName.pcmDisable)
 
     return events

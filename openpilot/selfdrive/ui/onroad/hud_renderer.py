@@ -1,5 +1,6 @@
 import raylib_nb as rl
 from dataclasses import dataclass
+from opendbc.car.hyundai.community import main_steering_enabled
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -54,6 +55,7 @@ class HudRenderer(Widget):
     super().__init__()
     """Initialize the HUD renderer."""
     self.is_cruise_set: bool = False
+    self.steering_only = False
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
@@ -66,6 +68,7 @@ class HudRenderer(Widget):
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
+    self.steering_only = False
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
@@ -77,6 +80,10 @@ class HudRenderer(Widget):
     self.set_speed = car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
     self.is_cruise_available = self.set_speed != -1
+    if ui_state.CP is not None and main_steering_enabled(ui_state.CP) and not car_state.cruiseState.enabled:
+      self.is_cruise_set = False
+      self.steering_only = (car_state.cruiseState.available and sm.all_checks(["carState", "carControl"]) and
+                            ui_state.received_since_started("carControl") and sm["carControl"].latActive)
 
     if self.is_cruise_set and not ui_state.is_metric:
       self.set_speed *= KM_TO_MILE
@@ -125,7 +132,9 @@ class HudRenderer(Widget):
       elif ui_state.status == UIStatus.OVERRIDE:
         max_color = COLORS.OVERRIDE
 
-    max_text = tr("MAX")
+    max_text = tr("Steer") if self.steering_only else tr("MAX")
+    if self.steering_only:
+      max_color = COLORS.ENGAGED
     max_text_width = measure_text_cached(self._font_semi_bold, max_text, FONT_SIZES.max_speed).x
     rl.draw_text_ex(
       self._font_semi_bold,

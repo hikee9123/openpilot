@@ -14,6 +14,56 @@ from openpilot.selfdrive.controls.tests.test_community_scc import Messages
 from openpilot.cereal import log
 
 
+@pytest.mark.parametrize("gap", [0, 4])
+def test_main_only_can_to_steering(gap):
+  from openpilot.selfdrive.car.car_events import CarEvents
+  from openpilot.selfdrive.selfdrived.state import StateMachine
+
+  hooks = test_hyundai.TestHyundaiCommunityHybrid()
+  hooks.setUp()
+  cp = CarInterface.get_non_essential_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN)
+  ci = CarInterface(cp)
+  assert configure_community(cp, gap, main_steering=True)
+  hooks.safety.set_safety_hooks(hooks.SAFETY_MODEL, cp.safetyConfigs[0].safetyParam)
+  events, machine = CarEvents(cp), StateMachine()
+  prev, cc = ci.update([]), structs.CarControl()
+  for tick in range(1, 580):
+    now = tick * 10_000_000
+    hooks.safety.set_timer(now // 1000)
+    frames = []
+    if tick % 2 == 1:
+      values = {
+        "ELECT_GEAR": {"Elect_Gear_Shifter": 5},
+        "CGW1": {"CF_Gway_DrvSeatBeltSw": 1},
+        "WHL_SPD11": {"WHL_SPD_" + wheel: 80 for wheel in ("FL", "FR", "RL", "RR")},
+        "MDPS12": {"CR_Mdps_StrColTq": 0},
+        "CLU11": {"CF_Clu_CruiseSwMain": int(531 <= tick <= 537), "CF_Clu_CruiseSwState": 4 if tick == 571 else 0},
+        "SCC11": {"MainMode_ACC": int(tick >= 533), "AliveCounterACC": ((tick + 1) // 2) % 16},
+        "SCC12": {"ACCMode": 0},
+      }
+      for parser in ci.can_parsers.values():
+        for addr, state in parser.message_states.items():
+          frame = ci.CC.packer.make_can_msg(addr, parser.bus, values.get(state.name, {}))
+          frames.append(frame)
+          if not parser.bus and state.name in ("E_EMS11", "MDPS12", "WHL_SPD11", "TCS13", "CLU11", "SCC11", "SCC12"):
+            assert hooks._rx(libsafety_py.make_CANPacket(addr, parser.bus, frame[1]))
+    cs = ci.update([(now, frames)])
+    cc.enabled, cc.latActive = machine.update(events.update(cs, prev, cc))
+    prev = cs
+    assert not cs.cruiseState.enabled
+    active = 533 <= tick < 571
+    assert cc.latActive == active, (tick, cs.gearShifter, cs.canValid, cs.buttonEvents)
+    assert hooks.safety.get_controls_allowed() == active
+    cc.actuators.torque = 0.1
+    cc.cruiseControl.resume = active  # even a stale request cannot start stock ACC
+    _, msgs = ci.apply(cc.as_reader(), now)
+    assert all(addr not in (0x4F1, 0x420, 0x421) for addr, _, _ in msgs)
+    steer = next(data for addr, data, _ in msgs if addr == 0x340)
+    assert bool(steer[3] & 8) == active
+    assert hooks._tx(libsafety_py.make_CANPacket(0x340, 0, steer))
+  hooks.tearDown()
+
+
 @pytest.mark.parametrize("scenario", ["normal", "no_ack", "unexpected", "curve", "delay", "lost"])
 def test_button_feedback(scenario):
   hooks = test_hyundai.TestHyundaiCommunity()

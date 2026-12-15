@@ -104,6 +104,9 @@ class Controls:
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
     CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
+    if self.community_cfg and not CS.cruiseState.enabled:
+      CC.latActive &= (CS.canValid and CS.cruiseState.available and self.sm.all_checks(['pandaStates']) and
+                       panda_ready(self.community_cfg, self.sm['pandaStates']))
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
     actuators = CC.actuators
@@ -165,8 +168,9 @@ class Controls:
 
     CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
-    CC.cruiseControl.resume = stock_resume(CC.enabled, CS, self.sm['longitudinalPlan'])
-    if (self.community_cfg and self.sm.all_checks(['pandaStates']) and panda_ready(self.community_cfg, self.sm['pandaStates'])
+    main_only = self.community_cfg is not None and not CS.cruiseState.enabled
+    CC.cruiseControl.resume = not main_only and stock_resume(CC.enabled, CS, self.sm['longitudinalPlan'])
+    if (self.community_cfg and not main_only and self.sm.all_checks(['pandaStates']) and panda_ready(self.community_cfg, self.sm['pandaStates'])
         and CC.enabled and self.sm['selfdriveState'].state == State.enabled and not self.CP.openpilotLongitudinalControl
         and not CC.cruiseControl.cancel and not CC.cruiseControl.resume):
       CC.cruiseControl.communityTargetKph = community_target(self.sm, CONTROL_N, self.community_curve)
@@ -179,7 +183,7 @@ class Controls:
 
     hudControl = CC.hudControl
     hudControl.setSpeed = float(CS.vCruiseCluster * CV.KPH_TO_MS)
-    hudControl.speedVisible = CC.enabled
+    hudControl.speedVisible = CC.enabled and not main_only
     hudControl.lanesVisible = CC.enabled
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1

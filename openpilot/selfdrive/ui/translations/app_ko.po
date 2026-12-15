@@ -1683,6 +1683,26 @@ msgid "While moving, compare left and right predictions with flashing lights. Bo
 msgstr "주행 중 AI가 예측한 좌우 방향과 황색 점멸을 대조합니다. 제동등과 방향지시등을 모두 켜면 번갈아 분석합니다."
 
 #: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "On"
+msgstr "켜짐"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Steering on cruise MAIN"
+msgstr "크루즈 MAIN으로 조향 시작"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Hyundai classic CAN with stock SCC. Press MAIN to engage steering only. Applies next drive."
+msgstr "순정 SCC를 사용하는 현대·기아 일반 CAN 차량에서 MAIN을 켜면 조향만 시작합니다. 다음 시동부터 적용됩니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Engage steering when turning MAIN on? You control speed and braking until stock SCC is active. Brake or CANCEL to disengage."
+msgstr "MAIN을 켤 때 조향을 시작할까요? 순정 SCC 작동 전까지 운전자가 속도와 제동을 담당합니다. 브레이크나 CANCEL로 해제하세요."
+
+#: openpilot/selfdrive/ui/onroad/hud_renderer.py
+msgid "Steer"
+msgstr "조향만"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
 msgid "Hyundai Community SCC"
 msgstr "현대 커뮤니티 SCC"
 

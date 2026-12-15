@@ -115,16 +115,18 @@ class Car:
     self.CP.passive = not controller_available or self.CP.dashcamOnly
     self.community = None
     self.community_gap = 0
+    main_steering = False
     if CI is None and not REPLAY:
+      main_steering = self.params.get_bool("HyundaiMainSteering")
       gap = self.params.get("HyundaiCommunityGap", return_default=True)
       self.community_gap = gap if type(gap) is int and 1 <= gap <= 4 else 0
     if self.CP.passive:
       safety_config = structs.CarParams.SafetyConfig()
       safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
       self.CP.safetyConfigs = [safety_config]
-    elif self.community_gap and self.CP.brand == "hyundai":
+    elif (self.community_gap or main_steering) and self.CP.brand == "hyundai":
       from opendbc.car.hyundai.community import configure_community
-      if configure_community(self.CP, self.community_gap):
+      if configure_community(self.CP, self.community_gap, main_steering=main_steering):
         self.community = self.CI.CC.community
 
     if self.CP.secOcRequired:

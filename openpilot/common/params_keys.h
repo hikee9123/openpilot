@@ -31,6 +31,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CurrentRoute", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"CustomParam", {PERSISTENT | DONT_LOG, JSON}},
     {"HyundaiCommunityGap", {PERSISTENT, INT, "0"}},
+    {"HyundaiMainSteering", {PERSISTENT, BOOL, "0"}},
     {"HyundaiCommunityCurveKph", {PERSISTENT, INT, "70"}},
     {"CustomModelState", {PERSISTENT | DONT_LOG, JSON}},
     {"CustomModelLastLoad", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},

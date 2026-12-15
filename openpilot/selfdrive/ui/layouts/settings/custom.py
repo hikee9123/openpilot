@@ -105,6 +105,7 @@ class CustomSettingsLayout(Widget):
     self._toggles = {}
     self._operations = Operations()
     self._models = DrivingModels(self._operations)
+    self._main_steering = ui_state.params.get_bool("HyundaiMainSteering")
     self._community_gap = self._read_gap()
     self._community_curve = self._read_curve()
     self._community_support = last_vehicle_supported(ui_state.CP)
@@ -191,6 +192,9 @@ class CustomSettingsLayout(Widget):
       ],
       tr_noop("Community"): [
         Section(tr_noop("Cruise settings")),
+        button_item(lambda: tr("Steering on cruise MAIN"), lambda: tr("On") if self._main_steering else tr("Off"),
+                    lambda: tr("Hyundai classic CAN with stock SCC. Press MAIN to engage steering only. Applies next drive."),
+                    self._choose_main_steering, enabled=self._connected_editable),
         button_item(lambda: tr("Hyundai Community SCC"), lambda: self._gap_options()[self._community_gap],
                     self._community_description, self._choose_gap, enabled=self._connected_editable),
         button_item(lambda: tr("SCC curve threshold"), lambda: f"{self._community_curve} km/h",
@@ -321,6 +325,22 @@ class CustomSettingsLayout(Widget):
     gap = ui_state.params.get("HyundaiCommunityGap")
     return gap if type(gap) is int and 1 <= gap <= 4 else 0
 
+  def _choose_main_steering(self):
+    if not self._connected_editable():
+      return
+    enable = not self._main_steering
+
+    def save(answer):
+      if answer == DialogResult.CONFIRM and self._connected_editable():
+        ui_state.params.put_bool("HyundaiMainSteering", enable, block=True)
+        self._main_steering = ui_state.params.get_bool("HyundaiMainSteering")
+
+    if enable:
+      prompt = tr("Engage steering when turning MAIN on? You control speed and braking until stock SCC is active. Brake or CANCEL to disengage.")
+      gui_app.push_widget(ConfirmDialog(prompt, tr("Confirm"), callback=save))
+    else:
+      save(DialogResult.CONFIRM)
+
   @staticmethod
   def _gap_options():
     return [tr("Off")] + [tr("Gap {}").format(i) for i in range(1, 5)]
@@ -434,6 +454,7 @@ class CustomSettingsLayout(Widget):
   def show_event(self):
     super().show_event()
     self._models.open()
+    self._main_steering = ui_state.params.get_bool("HyundaiMainSteering")
     self._community_gap = self._read_gap()
     self._community_curve = self._read_curve()
     self._community_support = last_vehicle_supported(ui_state.CP)
