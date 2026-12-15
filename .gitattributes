@@ -14,3 +14,14 @@ openpilot/selfdrive/modeld/models/big_*_tinygrad.pkl filter=lfs diff=lfs merge=l
 
 openpilot/selfdrive/car/tests/test_models_segs.txt filter=lfs diff=lfs merge=lfs -text
 openpilot/common/hardware/comma/updater filter=lfs diff=lfs merge=lfs -text
+
+# These fixtures are regular Git blobs in the upstream tree.
+openpilot/common/tests/fixtures/qrcode_*.npz -filter -diff -merge -text
+
+# Keep vendored files independent of the parent project's LFS patterns.
+msgq_repo/** !filter !diff !merge text=auto eol=lf
+opendbc_repo/** !filter !diff !merge text=auto eol=lf
+panda/** !filter !diff !merge text=auto eol=lf
+rednose_repo/** !filter !diff !merge text=auto eol=lf
+teleoprtc_repo/** !filter !diff !merge text=auto eol=lf
+tinygrad_repo/** !filter !diff !merge text=auto eol=lf

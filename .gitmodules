@@ -1,19 +1,9 @@
-[submodule "panda"]
-  path = panda
-  url = ../../commaai/panda.git
-[submodule "opendbc"]
-  path = opendbc_repo
-  url = ../../commaai/opendbc.git
-[submodule "msgq"]
-  path = msgq_repo
-  url = ../../commaai/msgq.git
-[submodule "rednose_repo"]
-  path = rednose_repo
-  url = ../../commaai/rednose.git
-[submodule "teleoprtc_repo"]
-  path = teleoprtc_repo
-  url = ../../commaai/teleoprtc
-[submodule "tinygrad"]
-  path = tinygrad_repo
-  url = https://github.com/tinygrad/tinygrad.git
-  branch = master
+# These dependencies are tracked as ordinary directories.
+# SConstruct uses the presence of this file to enable development builds.
+# Upstream snapshots at the time of import:
+# msgq_repo https://github.com/commaai/msgq.git 42554d0a6f1cb2e87238c994760078be36cfdb27
+# opendbc_repo https://github.com/commaai/opendbc.git 66b4002800e30b0ca28f91f73e7dd872da147c76
+# panda https://github.com/commaai/panda.git 2ac5253ddb7f7533b7f082796cb7016ef71fdd1e
+# rednose_repo https://github.com/commaai/rednose.git b0113ffe5e0cd161275c9216351c75ded5230cdc
+# teleoprtc_repo https://github.com/commaai/teleoprtc.git f19ceb4553d1d9ccd46cc86f47483564814423ec
+# tinygrad_repo https://github.com/tinygrad/tinygrad.git 9ae5c0bd3d41b172e156ad3298b7be17d9321afe
