@@ -153,6 +153,32 @@ def test_stale_cache_rebuild(cache, monkeypatch, change):
   assert tm.verified_path("nano").read_bytes() == b"new"
 
 
+def test_only_slow_detector_caches_need_recompilation(cache):
+  for name in bundle.ALL_MODELS:
+    path = tm.artifact(name)
+    path.write_bytes(b"previous build")
+    old = {"source": bundle.expected(name)[1], "compiler": "test-build", "sha256": tm.digest(path)}
+    path.with_suffix(".json").write_text(json.dumps(old))
+  assert tm.verified_path("nano") == tm.artifact("nano")
+  for name in ("tiny", "brake8", "brake11", "turn12"):
+    assert not tm.prepared(name)
+    with pytest.raises(ValueError):
+      tm.verified_path(name)
+
+
+def test_updated_detector_is_readable_by_running_ui(cache, monkeypatch):
+  fake_processes(monkeypatch)
+  job = tm.SignalCompiler(lambda: True)
+  job.start("tiny")
+  wait_for_job(job)
+  path = tm.verified_path("tiny")
+  assert json.loads(path.with_suffix(".json").read_text()) == {
+    "source": bundle.expected("tiny")[1], "compiler": "test-build", "sha256": tm.digest(path),
+  }
+  path.with_suffix(".kernel").write_text("stale")
+  assert not job.ready("tiny") and not tm.prepared("tiny")
+
+
 @pytest.mark.parametrize("cause", ["ignition", "cancel", "invalid"])
 def test_batch_interrupt(cache, monkeypatch, cause):
   allowed = True

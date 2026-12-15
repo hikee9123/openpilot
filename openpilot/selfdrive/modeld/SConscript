@@ -10,6 +10,12 @@ from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 
 Import('env', 'arch')
 
+if arch == 'comma_arm64':
+  # Separate from the driving model and warp compilation environments.
+  lamp_env = env.Clone()
+  lamp_env.Append(CXXFLAGS=['-ffp-contract=off'])
+  lamp_env.SharedLibrary('lamp_rgb', 'lamp_rgb.cc')
+
 # TODO: add GCC support to tinygrad?
 # tinygrad's CPU:LLVM backend requires libLLVM, skip the build on PC if it's not available
 if arch not in ('comma_arm64', 'Darwin') and ctypes.util.find_library('LLVM') is None:

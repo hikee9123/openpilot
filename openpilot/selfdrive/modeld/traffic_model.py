@@ -19,6 +19,8 @@ from openpilot.selfdrive.modeld.model_selection import STOCK, QCOM_FLAGS, TINYGR
 LOG = logging.getLogger(__name__)
 CACHE = Path("/data/traffic_models")
 MODULE = "openpilot.selfdrive.modeld.traffic_model"
+TILED_MODELS = frozenset(("tiny", *GRAPHS))
+KERNEL_VERSION = "adreno-tile-v1"
 
 
 def selected(settings):
@@ -41,7 +43,8 @@ def prepared(name):
     return False
   try:
     record = json.loads(path.with_suffix(".json").read_text())
-    return isinstance(record, dict) and record.get("source") == model_info(name)[1] and path.stat().st_size > 0
+    return (isinstance(record, dict) and record.get("source") == model_info(name)[1] and path.stat().st_size > 0
+            and (name not in TILED_MODELS or path.with_suffix(".kernel").read_text() == f'{KERNEL_VERSION} {record.get("sha256")}'))
   except (ValueError, OSError):
     return False
 
@@ -60,6 +63,16 @@ def fetch(name):
   return prepare_source(name, CACHE)
 
 
+def mapped_input(tensor):
+  import numpy as np
+
+  # as_memoryview() can return a detached copy. Only use a real host mapping.
+  view = tensor.uop.buffer._host_mv()
+  if view is None or view.readonly:
+    return None
+  return np.frombuffer(view, dtype=np.float32).reshape(tensor.shape)
+
+
 def load_detector(path, name=None):
   import numpy as np
   from tinygrad_repo.examples.openpilot.helpers import allocate_inputs, load_pickle
@@ -74,9 +87,17 @@ def load_detector(path, name=None):
     if set(specs) != {field} or tuple(specs[field][0]) != shape or np.dtype(specs[field][1]) != np.float32:
       raise ValueError("Unexpected detector tensor layout")
   outputs = allocate_inputs(jit["output_specs"])
+  # Each observer calls infer serially. Reading the result synchronizes the GPU
+  # before the next frame overwrites the persistent input buffer.
+  reusable = allocate_inputs(jit["input_specs"]) if (name or path.stem) in TILED_MODELS else None
+  mapped = mapped_input(reusable["images"]) if reusable is not None else None
 
   def infer(image):
-    inputs = allocate_inputs(jit["input_specs"], lambda arrays: np.copyto(arrays["images"], image))
+    if mapped is None:
+      inputs = allocate_inputs(jit["input_specs"], lambda arrays: np.copyto(arrays["images"], image))
+    else:
+      np.copyto(mapped, image)
+      inputs = reusable
     jit["run"](output_buffers=outputs, **inputs)
     result = outputs[output].numpy()[0]
     if not np.isfinite(result).all() or (not lamp and np.any((result[:, 4:] < 0) | (result[:, 4:] > 1))):
@@ -120,7 +141,10 @@ class SignalCompiler:
     path = artifact(name)
     if path.with_suffix(".failed").exists():
       raise ValueError("Detector failed at runtime")
-    return tuple((s.st_mtime_ns, s.st_ctime_ns, s.st_size) for s in (path.stat(), path.with_suffix(".json").stat()))
+    files = [path, path.with_suffix(".json")]
+    if name in TILED_MODELS:
+      files.append(path.with_suffix(".kernel"))
+    return tuple((s.st_mtime_ns, s.st_ctime_ns, s.st_size) for s in map(Path.stat, files))
 
   def _mark_ready(self, name):
     self.stamps[name] = self._stamp(name)
@@ -191,6 +215,7 @@ class SignalCompiler:
     path = artifact(name)
     temp = path.with_suffix(".tmp")
     record = path.with_suffix(".json.tmp")
+    kernel = path.with_suffix(".kernel.tmp")
     deadline = time.monotonic() + 1800
 
     def check():
@@ -243,9 +268,16 @@ class SignalCompiler:
       check()
       if not temp.stat().st_size or fingerprint(name) != expected:
         raise ValueError("Invalid artifact or compiler changed")
-      record.write_text(json.dumps(dict(expected, sha256=digest(temp))))
+      checksum = digest(temp)
+      record.write_text(json.dumps(dict(expected, sha256=checksum)))
+      # Older UI processes compare the whole JSON object. Bind the kernel
+      # revision to this artifact separately so they can still load it.
+      if name in TILED_MODELS:
+        kernel.write_text(f"{KERNEL_VERSION} {checksum}")
       check()
       temp.replace(path)
+      if name in TILED_MODELS:
+        kernel.replace(path.with_suffix(".kernel"))
       record.replace(path.with_suffix(".json"))
       path.with_suffix(".failed").unlink(missing_ok=True)
       self._mark_ready(name)
@@ -256,7 +288,7 @@ class SignalCompiler:
       LOG.exception("Dashboard model preparation failed: %s", name)
       self.status = "storage" if isinstance(e, OSError) and e.errno == errno.ENOSPC else "failed"
     finally:
-      for partial in (temp, record, path.with_suffix(".part")):
+      for partial in (temp, record, kernel, path.with_suffix(".part")):
         with contextlib.suppress(OSError):
           partial.unlink(missing_ok=True)
 
@@ -273,8 +305,12 @@ if __name__ == "__main__":
     source = CACHE / f"{model}.onnx"
     if digest(source) != model_info(model)[1]:
       raise SystemExit("Wrong model checksum")
-    os.execv(sys.executable, [sys.executable, str(TINYGRAD / "examples/openpilot/compile_onnx.py"),
-                              str(source), str(target), "--out-of-band", "--benchmark-runs", "1"])
+    # The custom kernel owns texture layout. Disable automatic image fusion and
+    # view folding only in this child, before tinygrad and its workers import.
+    if model in TILED_MODELS:
+      os.environ.update(IMAGE="0", OPENPILOT_HACKS="0")
+    from openpilot.selfdrive.modeld.dashboard_compile import compile_detector
+    compile_detector(source, target, tiled=model in TILED_MODELS)
   elif job == "validate":
     load_detector(target, model)
   else:

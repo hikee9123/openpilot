@@ -1,5 +1,7 @@
 """Optional, display-only rear lamp inference. Share a 5 Hz budget across active detectors."""
+import ctypes
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -13,14 +15,38 @@ STRIDES = (8, 16, 32)
 ANCHORS = np.concatenate([np.indices((SIZE // s, SIZE // s))[::-1].reshape(2, -1).T + .5 for s in STRIDES])
 SCALES = np.concatenate([np.full(((SIZE // s)**2, 1), s) for s in STRIDES])
 
+try:
+  _lamp_rgb = ctypes.CDLL(str(Path(__file__).with_name("liblamp_rgb.so"))).lamp_rgb
+  _lamp_rgb.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+  _lamp_rgb.restype = ctypes.c_bool
+except OSError:
+  _lamp_rgb = None
+
+
+def prepare_rgb(buf):
+  if _lamp_rgb is None:
+    return np.ascontiguousarray(prepare(buf, SIZE)[:, ::-1]) / 255.
+  data = np.frombuffer(buf.data, dtype=np.uint8)
+  rgb = np.empty((1, 3, SIZE, SIZE), dtype=np.float32)
+  if not _lamp_rgb(data.ctypes.data, data.nbytes, buf.width, buf.height, buf.stride, buf.uv_offset, rgb.ctypes.data, SIZE):
+    raise ValueError("Invalid NV12 frame for lamp detector")
+  return rgb
+
 
 def decode(raw, width, height):
   """Decode DFL box logits and class scores, removing overlapping duplicates and conflicting states."""
   if raw.shape not in ((len(ANCHORS), 66), (len(ANCHORS), 67)) or not np.isfinite(raw).all():
     return []
-  scores = 1. / (1. + np.exp(-raw[:, 64:].clip(-40, 40)))
-  ids = np.flatnonzero(scores.max(axis=1) >= .5)
-  if not 0 < len(ids) <= 256:
+  # Skip clearly negative logits. Keep a margin around zero so the original
+  # float32 sigmoid still decides the exact 0.5 boundary, including ties.
+  candidates = (raw[:, 64] >= -1.) | (raw[:, 65] >= -1.)
+  if raw.shape[1] == 67:
+    candidates |= raw[:, 66] >= -1.
+  ids = np.flatnonzero(candidates)
+  scores = 1. / (1. + np.exp(-raw[ids, 64:].clip(-40, 40)))
+  active = scores.max(axis=1) >= .5
+  ids, scores = ids[active], scores[active]
+  if not 0 < len(ids) <= 256 or scores.max() < .75:
     return []
   logits = raw[ids, :64].reshape(-1, 4, 16)
   weights = np.exp(logits - logits.max(axis=-1, keepdims=True))
@@ -28,26 +54,31 @@ def decode(raw, width, height):
   scale = SCALES[ids] / (np.array([width, height]) * (SIZE / max(width, height)))
   lo = (ANCHORS[ids] - distances[:, :2]) * scale
   hi = (ANCHORS[ids] + distances[:, 2:]) * scale
-  areas = (hi - lo).prod(axis=1)
+  sizes = hi - lo
+  areas = sizes[:, 0] * sizes[:, 1]
+  eligible = ((lo >= 0) & (hi <= 1) & (sizes >= .025)).all(axis=1)
+  states = scores.argmax(axis=1)
+  # Keep all candidates for conflict detection, even if their boxes are out of bounds.
+  conflicting = ((scores >= .5).sum(axis=1) > 1)
+  suppressed = ~eligible
   keep = []
-  for i in np.argsort(-scores[ids].max(axis=1)):
+  for i in np.argsort(-scores.max(axis=1)):
     if len(keep) >= 16:
       break
-    if np.any(lo[i] < 0) or np.any(hi[i] > 1) or np.any(hi[i] - lo[i] < .025):
+    if suppressed[i]:
       continue
-    intersection = np.maximum(0, np.minimum(hi, hi[i]) - np.maximum(lo, lo[i])).prod(axis=1)
+    overlap_size = np.maximum(0, np.minimum(hi, hi[i]) - np.maximum(lo, lo[i]))
+    intersection = overlap_size[:, 0] * overlap_size[:, 1]
     overlaps = intersection > .45 * (areas + areas[i] - intersection)
-    if any(overlaps[j] for j in keep):
-      continue
+    suppressed |= overlaps
     keep.append(i)
-    state = int(scores[ids[i]].argmax())
-    if np.any(np.delete(scores[ids[overlaps]], state, axis=1) >= .5):
+    if np.any(overlaps & (conflicting | (states != states[i]))):
       return []
   boxes = []
   for i in keep:
     x, y = (hi[i] + lo[i]) / 2
     w, h = hi[i] - lo[i]
-    score = scores[ids[i]]
+    score = scores[i]
     if score.max() >= .75 and np.partition(score, -2)[-2] < .25:
       boxes.append({"x": float(x), "y": float(y), "width": float(w), "height": float(h),
                     "score": float(score.max()), "state": int(score.argmax())})
@@ -105,7 +136,7 @@ def observe(params):
         continue
       last_frame = frame
       start = time.monotonic()
-      rgb = np.ascontiguousarray(prepare(buf, SIZE)[:, ::-1]) / 255.
+      rgb = prepare_rgb(buf)
       if buf.frame_id != frame:
         continue
       with Context(DEV="QCOM"):

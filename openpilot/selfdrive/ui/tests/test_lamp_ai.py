@@ -25,6 +25,23 @@ def test_defaults_and_models():
   assert not enabled_models(settings)
 
 
+@pytest.mark.parametrize("width,height", [(1928, 1208), (1344, 760), (320, 320), (98, 142)])
+def test_lamp_rgb_matches_nv12_sampling(width, height):
+  from openpilot.selfdrive.modeld.rear_lampd import prepare_rgb
+  from openpilot.selfdrive.modeld.traffic_light import prepare
+  from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+
+  stride, rows, _, size = get_nv12_info(width, height)
+  buf = SimpleNamespace(width=width, height=height, stride=stride, uv_offset=stride * rows,
+                        data=np.random.default_rng(42).integers(0, 256, size, dtype=np.uint8))
+  actual = prepare_rgb(buf)
+  assert actual.dtype == np.float32 and actual.flags.c_contiguous
+  np.testing.assert_array_equal(actual, prepare(buf, 320)[:, ::-1] / 255.)
+  buf.data = buf.data[:buf.uv_offset]
+  with pytest.raises((ValueError, IndexError)):
+    prepare_rgb(buf)
+
+
 @pytest.mark.parametrize("model", list(SOURCES))
 def test_untrusted_source_and_bad_output(model, tmp_path, monkeypatch):
   monkeypatch.setattr(traffic_model, "CACHE", tmp_path)
@@ -57,6 +74,18 @@ def test_raw_heads_and_conflicts(classes):
   raw[i, 65] = 0
   assert not decode(raw, 1920, 1200)
   raw[i, 65] = np.inf
+  assert not decode(raw, 1920, 1200)
+
+
+def test_turn_overlap_checks_all_active_classes_after_filtering():
+  raw = np.full((2100, 67), -20., dtype=np.float32)
+  i = 12 * 40 + 19
+  raw[i, [3, 19, 35, 51, 66]] = 10
+  raw[i + 1] = raw[i]
+  raw[i + 1, 66] = 2
+  assert decode(raw, 1920, 1200)[0]["state"] == 2
+  # The suppressed box still contradicts the winner at the sigmoid boundary.
+  raw[i + 1, 64] = -1e-8
   assert not decode(raw, 1920, 1200)
 
 
