@@ -68,10 +68,13 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
-EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
-NOTO_FONTS = {
+# Use companion fonts for missing symbols and a full arrow instead of SUIT's chevron.
+SUIT_INTER_CHARS = "‑–−•£§çêñü↳⇧⌫␣→"
+SUIT_UNIFONT_CHARS = "⚙✔✕"
+EXTRA_FONT_CHARS = "✓×°X◀▶○●€¥·…" + SUIT_INTER_CHARS + SUIT_UNIFONT_CHARS
+FALLBACK_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
-  "ko": "NotoSansCJKkr-Regular.otf",
+  "ko": "SUIT-Medium.otf",
   "th": "NotoSansThai-Regular.ttf",
   "zh-CHS": "NotoSansCJKsc-Regular.otf",
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
@@ -104,8 +107,10 @@ class TextAlignmentVertical(IntEnum):
 
 
 def font_fallback(font: rl.Font) -> rl.Font:
-  """Use a Noto fallback for languages not covered by Inter."""
+  """Keep the multilingual font used by the language picker."""
   if multilang.requires_font_fallback():
+    if font is gui_app.font(FontWeight.UNIFONT):
+      return font
     return gui_app.fallback_font()
   return font
 
@@ -668,9 +673,11 @@ class GuiApplication:
     if language not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+      if language == "ko":
+        chars.difference_update(SUIT_INTER_CHARS, SUIT_UNIFONT_CHARS, "\n\r\t")
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
-        font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
+        font = rl.load_font_ex((fspath / FALLBACK_FONTS[language]).as_posix(), 48,
                                codepoints, len(codepoints))
       rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
       self._fallback_fonts[language] = font
@@ -706,11 +713,18 @@ class GuiApplication:
       self.fallback_font()
 
   def _patch_text_functions(self):
+    from openpilot.system.ui.lib.text_measure import korean_symbol_layout
+
     # Wrap raylib text APIs to apply a global text size scale so our px sizes match Qt
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
       font = font_fallback(font)
+      layout = korean_symbol_layout(font, text, font_size, spacing)
+      if layout is not None:
+        for run_font, run_text, x, y in layout.runs:
+          orig_draw_text_ex(run_font, run_text, rl.Vector2(position.x + x, position.y + y), font_size * FONT_SCALE, spacing, tint)
+        return
       return orig_draw_text_ex(font, text, position, font_size * FONT_SCALE, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)
