@@ -9,7 +9,7 @@ def measure_text_cached(font: rl.Font, text: str, font_size: int, spacing: float
   layout = gui_app.korean_layout(text, font_size * FONT_SCALE, spacing)
   if layout is not None:
     return layout.size
-  font = font_fallback(font)
+  font = font_fallback(font, text)
   spacing = round(spacing, 4)
   key = hash((font.texture.id, text, font_size, spacing))
   if key in _cache:

@@ -1,6 +1,5 @@
 import raylib_nb as rl
 from openpilot.system.ui.lib.text_measure import measure_text_cached
-from openpilot.system.ui.lib.application import font_fallback
 from openpilot.system.ui.lib.multilang import multilang
 
 
@@ -42,7 +41,6 @@ _cache: dict[int, list[str]] = {}
 
 
 def wrap_text(font: rl.Font, text: str, font_size: int, max_width: float, spacing: float = 0) -> list[str]:
-  font = font_fallback(font)
   spacing = round(spacing, 4)
   key = hash((multilang.language, font.texture.id, text, font_size, max_width, spacing))
   if key in _cache:

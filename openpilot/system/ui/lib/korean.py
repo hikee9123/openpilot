@@ -25,31 +25,43 @@ class KoreanLayout(NamedTuple):
 
 
 class KoreanText:
-  """Keep translated labels on the shared Unifont atlas. Load extra Hangul pages on demand."""
+  """Use SUIT Medium for the Korean UI, with extra Hangul pages loaded on demand."""
 
-  def __init__(self, path: Traversable, unifont: rl.Font, chars: set[str]):
-    self._path = path
-    self._unifont = unifont
-    self._chars = chars
-    self._pages: dict[int, rl.Font] = {}
+  INTER_CHARS = "‑–−•£§çêñü↳⇧⌫␣→"
+
+  def __init__(self, font_dir: Traversable, suit: rl.Font, inter: rl.Font, chars: set[str]):
+    self._dir = font_dir
+    self._suit = suit
+    self._inter = inter
+    # SUIT 2.040 maps every syllable, including empty glyphs. Only use those with non-empty outlines.
+    coverage = font_dir.joinpath("SUIT-Medium.hangul").read_text(encoding="utf-8")
+    self._coverage = set(HANGUL.findall(coverage))
+    self._chars = {c for c in chars if c not in self.INTER_CHARS and (not HANGUL.fullmatch(c) or c in self._coverage)}
+    self._pages: dict[tuple[int, str], rl.Font] = {}
     self._layouts: dict[tuple[str, float, float], KoreanLayout] = {}
 
   def _font_for(self, char: str) -> rl.Font:
+    if char in self.INTER_CHARS:
+      return self._inter
     if char in self._chars or not HANGUL.fullmatch(char):
-      return self._unifont
+      return self._suit
     start = ord(char) // PAGE_SIZE * PAGE_SIZE
-    if start not in self._pages:
-      codes = [cp for cp in range(start, start + PAGE_SIZE) if HANGUL.fullmatch(chr(cp)) and chr(cp) not in self._chars]
-      with as_file(self._path) as path:
-        self._pages[start] = rl.load_font_ex(path.as_posix(), 16, codes, len(codes))
-    return self._pages[start]
+    suit = char in self._coverage
+    filename = "SUIT-Medium.otf" if suit else "Pretendard-Medium.otf"
+    key = (start, filename)
+    if key not in self._pages:
+      chars = {chr(cp) for cp in range(start, start + PAGE_SIZE) if HANGUL.fullmatch(chr(cp))}
+      codes = sorted(map(ord, (chars & self._coverage if suit else chars - self._coverage) - self._chars))
+      with as_file(self._dir.joinpath(filename)) as path:
+        font = rl.load_font_ex(path.as_posix(), 48, codes, len(codes))
+      rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+      self._pages[key] = font
+    return self._pages[key]
 
   def layout(self, text: str, size: float, spacing: float) -> KoreanLayout | None:
     if self._chars.issuperset(text):
       return None
-    normalized = normalize("NFC", text)
-    if not HANGUL.search(normalized):
-      return None
+    normalized = normalize("NFC", text).replace("✕", "×")
     key = (normalized, size, spacing)
     if key in self._layouts:
       return self._layouts[key]
@@ -59,7 +71,7 @@ class KoreanText:
     width = y = 0.0
     line_step = 0.0
     if "\n" in normalized:
-      line_step = rl.measure_text_ex(self._unifont, "A\nA", size, 0).y - size  # noqa: TID251
+      line_step = rl.measure_text_ex(self._suit, "A\nA", size, 0).y - size  # noqa: TID251
     for line in normalized.split("\n"):
       x = 0.0
       for i, (face, chars) in enumerate(groupby(line, self._font_for)):

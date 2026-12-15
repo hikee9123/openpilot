@@ -69,12 +69,16 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
-EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
-NOTO_FONTS = {
-  "ja": "NotoSansCJKjp-Regular.otf",
-  "th": "NotoSansThai-Regular.ttf",
-  "zh-CHS": "NotoSansCJKsc-Regular.otf",
-  "zh-CHT": "NotoSansCJKtc-Regular.otf",
+SUIT_EXTRA_CHARS = "✓×°X◀▶○●€¥·…"
+EXTRA_FONT_CHARS = SUIT_EXTRA_CHARS + KoreanText.INTER_CHARS
+# Only request symbols present in each face when loading the language picker.
+CJK_EXTRA_CHARS = "–‑✓×°§•X◀▶⇧␣○●çêüñ€£¥"
+FALLBACK_FONTS = {
+  "ko": ("SUIT-Medium.otf", SUIT_EXTRA_CHARS),
+  "ja": ("NotoSansCJKjp-Regular.otf", CJK_EXTRA_CHARS),
+  "th": ("NotoSansThai-Regular.ttf", "–✓×°§•Xçêüñ€£¥"),
+  "zh-CHS": ("NotoSansCJKsc-Regular.otf", CJK_EXTRA_CHARS + "…"),
+  "zh-CHT": ("NotoSansCJKtc-Regular.otf", CJK_EXTRA_CHARS + "…"),
 }
 
 
@@ -83,7 +87,6 @@ class FontWeight(StrEnum):
   MEDIUM = "Inter-Medium.ttf"
   BOLD = "Inter-Bold.ttf"
   SEMI_BOLD = "Inter-SemiBold.ttf"
-  UNIFONT = "unifont.otf"
 
   # Small UI fonts
   DISPLAY_REGULAR = "Inter-Regular.ttf"
@@ -103,10 +106,11 @@ class TextAlignmentVertical(IntEnum):
   BOTTOM = 2
 
 
-def font_fallback(font: rl.Font) -> rl.Font:
-  """Use the selected language's font for the whole string, including HUD numbers."""
-  if multilang.requires_font_fallback():
-    return gui_app.fallback_font()
+def font_fallback(font: rl.Font, text: str = "") -> rl.Font:
+  """Render language names in their own script, even before the language is selected."""
+  language = multilang.languages.get(text, multilang.language)
+  if language in FALLBACK_FONTS:
+    return gui_app.fallback_font(language)
   return font
 
 
@@ -667,24 +671,29 @@ class GuiApplication:
   def font_chars(self) -> set[str]:
     return self._font_chars
 
-  def fallback_font(self) -> rl.Font:
-    language = multilang.language
-    if language == "ko":
-      return self.font(FontWeight.UNIFONT)
+  def fallback_font(self, language: str) -> rl.Font:
     if language not in self._fallback_fonts:
-      chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
+      filename, extra_chars = FALLBACK_FONTS[language]
+      chars = set(map(chr, range(32, 127))) | set(extra_chars)
+      chars.update(multilang.codes[language])
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
-      codepoints = sorted(map(ord, chars))
+      if language == "ko":
+        chars.difference_update(KoreanText.INTER_CHARS)
+      codepoints = sorted(map(ord, chars - {"\n"}))
       with as_file(FONT_DIR) as fspath:
-        font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
-                               codepoints, len(codepoints))
+        font = rl.load_font_ex((fspath / filename).as_posix(), 48, codepoints, len(codepoints))
       rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+      if language == "ko":
+        self._korean = KoreanText(FONT_DIR, font, self.font(FontWeight.MEDIUM), chars)
       self._fallback_fonts[language] = font
     return self._fallback_fonts[language]
 
   def korean_layout(self, text: str, size: float, spacing: float) -> KoreanLayout | None:
-    if multilang.language != "ko" or text.isascii() or self._korean is None:
+    if multilang.language != "ko" or text.isascii() or text in multilang.languages:
       return None
+    if self._korean is None:
+      self.fallback_font("ko")
+      assert self._korean is not None
     return self._korean.layout(text, size, spacing)
 
   @property
@@ -697,27 +706,20 @@ class GuiApplication:
 
   def _load_fonts(self):
     base_chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
-    unifont_chars = set(base_chars)
     for language, code in multilang.languages.items():
-      unifont_chars.update(language)
-      if code == "ko":
-        unifont_chars.update(TRANSLATIONS_DIR.joinpath("app_ko.po").read_text(encoding="utf-8"))
-      elif code not in FONT_FALLBACK_LANGUAGES:
+      if code not in FONT_FALLBACK_LANGUAGES:
+        base_chars.update(language)
         base_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
 
     self._font_chars = base_chars
-    for font_weight_file in FontWeight:
-      with as_file(FONT_DIR) as fspath:
-        unifont = font_weight_file == FontWeight.UNIFONT
-        codepoints = sorted(map(ord, unifont_chars if unifont else base_chars))
-        font = rl.load_font_ex((fspath / font_weight_file).as_posix(), 16 if unifont else 200,
-                               codepoints, len(codepoints))
-        if font_weight_file != FontWeight.UNIFONT:
-          rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+    codepoints = sorted(map(ord, base_chars - {"\n"}))
+    with as_file(FONT_DIR) as fspath:
+      for font_weight_file in FontWeight:
+        font = rl.load_font_ex((fspath / font_weight_file).as_posix(), 200, codepoints, len(codepoints))
+        rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         self._fonts[font_weight_file] = font
-    self._korean = KoreanText(FONT_DIR.joinpath(FontWeight.UNIFONT), self.font(FontWeight.UNIFONT), unifont_chars)
-    if multilang.language in NOTO_FONTS:
-      self.fallback_font()
+    if multilang.language in FALLBACK_FONTS:
+      self.fallback_font(multilang.language)
 
   def _patch_text_functions(self):
     # Wrap raylib text APIs to apply a global text size scale so our px sizes match Qt
@@ -731,7 +733,7 @@ class GuiApplication:
           pos = rl.Vector2(position.x + run.x, position.y + run.y)
           orig_draw_text_ex(run.font, run.text, pos, size, spacing, tint)
         return
-      font = font_fallback(font)
+      font = font_fallback(font, text)
       return orig_draw_text_ex(font, text, position, size, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)
