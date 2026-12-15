@@ -15,7 +15,8 @@ from openpilot.cereal import log
 
 
 @pytest.mark.parametrize("gap", [0, 4])
-def test_main_only_can_to_steering(gap):
+@pytest.mark.parametrize("resume", ["off", "cancel", "brake", "main_off", "interrupted", "short"])
+def test_main_only_can_to_steering(gap, resume):
   from openpilot.selfdrive.car.car_events import CarEvents
   from openpilot.selfdrive.selfdrived.state import StateMachine
 
@@ -23,22 +24,29 @@ def test_main_only_can_to_steering(gap):
   hooks.setUp()
   cp = CarInterface.get_non_essential_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN)
   ci = CarInterface(cp)
-  assert configure_community(cp, gap, main_steering=True)
+  assert configure_community(cp, gap, main_steering=True, gap_resume=resume != "off")
   hooks.safety.set_safety_hooks(hooks.SAFETY_MODEL, cp.safetyConfigs[0].safetyParam)
   events, machine = CarEvents(cp), StateMachine()
   prev, cc = ci.update([]), structs.CarControl()
-  for tick in range(1, 580):
+  release = 651 if resume == "short" else 711
+  for tick in range(1, 740):
     now = tick * 10_000_000
     hooks.safety.set_timer(now // 1000)
     frames = []
     if tick % 2 == 1:
+      button = Buttons.GAP_DIST if 591 <= tick < release else Buttons.NONE
+      if (tick == 571 and resume != "brake") or (tick == 731 and resume == "cancel"):
+        button = Buttons.CANCEL
+      brake = (tick in (571, 731) and resume == "brake") or (tick == 637 and resume == "interrupted")
+      main_off = tick >= 731 and resume == "main_off"
       values = {
         "ELECT_GEAR": {"Elect_Gear_Shifter": 5},
         "CGW1": {"CF_Gway_DrvSeatBeltSw": 1},
         "WHL_SPD11": {"WHL_SPD_" + wheel: 80 for wheel in ("FL", "FR", "RL", "RR")},
         "MDPS12": {"CR_Mdps_StrColTq": 0},
-        "CLU11": {"CF_Clu_CruiseSwMain": int(531 <= tick <= 537), "CF_Clu_CruiseSwState": 4 if tick == 571 else 0},
-        "SCC11": {"MainMode_ACC": int(tick >= 533), "AliveCounterACC": ((tick + 1) // 2) % 16},
+        "TCS13": {"DriverOverride": 2 if brake else 0},
+        "CLU11": {"CF_Clu_CruiseSwMain": int(531 <= tick <= 537), "CF_Clu_CruiseSwState": button},
+        "SCC11": {"MainMode_ACC": int(tick >= 533 and not main_off), "AliveCounterACC": ((tick + 1) // 2) % 16},
         "SCC12": {"ACCMode": 0},
       }
       for parser in ci.can_parsers.values():
@@ -51,7 +59,7 @@ def test_main_only_can_to_steering(gap):
     cc.enabled, cc.latActive = machine.update(events.update(cs, prev, cc))
     prev = cs
     assert not cs.cruiseState.enabled
-    active = 533 <= tick < 571
+    active = 533 <= tick < 571 or (resume in ("cancel", "brake", "main_off") and release <= tick < 731)
     assert cc.latActive == active, (tick, cs.gearShifter, cs.canValid, cs.buttonEvents)
     assert hooks.safety.get_controls_allowed() == active
     cc.actuators.torque = 0.1

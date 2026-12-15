@@ -106,6 +106,7 @@ class CustomSettingsLayout(Widget):
     self._operations = Operations()
     self._models = DrivingModels(self._operations)
     self._main_steering = ui_state.params.get_bool("HyundaiMainSteering")
+    self._gap_resume = self._main_steering and ui_state.params.get_bool("HyundaiGapSteeringResume")
     self._community_gap = self._read_gap()
     self._community_curve = self._read_curve()
     self._community_support = last_vehicle_supported(ui_state.CP)
@@ -195,6 +196,9 @@ class CustomSettingsLayout(Widget):
         button_item(lambda: tr("Steering on cruise MAIN"), lambda: tr("On") if self._main_steering else tr("Off"),
                     lambda: tr("Hyundai classic CAN with stock SCC. Press MAIN to engage steering only. Applies next drive."),
                     self._choose_main_steering, enabled=self._connected_editable),
+        button_item(lambda: tr("Resume steering with GAP"), lambda: tr("On") if self._gap_resume else tr("Off"),
+                    lambda: tr("With MAIN on and SCC off, hold GAP for 1 to under 3 seconds and release to resume steering only."),
+                    self._choose_gap_resume, enabled=lambda: self._main_steering and self._connected_editable()),
         button_item(lambda: tr("Hyundai Community SCC"), lambda: self._gap_options()[self._community_gap],
                     self._community_description, self._choose_gap, enabled=self._connected_editable),
         button_item(lambda: tr("SCC curve threshold"), lambda: f"{self._community_curve} km/h",
@@ -332,11 +336,30 @@ class CustomSettingsLayout(Widget):
 
     def save(answer):
       if answer == DialogResult.CONFIRM and self._connected_editable():
+        if not enable:
+          ui_state.params.put_bool("HyundaiGapSteeringResume", False, block=True)
+          self._gap_resume = False
         ui_state.params.put_bool("HyundaiMainSteering", enable, block=True)
         self._main_steering = ui_state.params.get_bool("HyundaiMainSteering")
 
     if enable:
       prompt = tr("Engage steering when turning MAIN on? You control speed and braking until stock SCC is active. Brake or CANCEL to disengage.")
+      gui_app.push_widget(ConfirmDialog(prompt, tr("Confirm"), callback=save))
+    else:
+      save(DialogResult.CONFIRM)
+
+  def _choose_gap_resume(self):
+    if not self._main_steering or not self._connected_editable():
+      return
+    enable = not self._gap_resume
+
+    def save(answer):
+      if answer == DialogResult.CONFIRM and self._main_steering and self._connected_editable():
+        ui_state.params.put_bool("HyundaiGapSteeringResume", enable, block=True)
+        self._gap_resume = ui_state.params.get_bool("HyundaiGapSteeringResume")
+
+    if enable:
+      prompt = tr("Resume steering on GAP release? You control speed and braking. GAP may also change the factory distance setting. Applies next drive.")
       gui_app.push_widget(ConfirmDialog(prompt, tr("Confirm"), callback=save))
     else:
       save(DialogResult.CONFIRM)
@@ -455,6 +478,7 @@ class CustomSettingsLayout(Widget):
     super().show_event()
     self._models.open()
     self._main_steering = ui_state.params.get_bool("HyundaiMainSteering")
+    self._gap_resume = self._main_steering and ui_state.params.get_bool("HyundaiGapSteeringResume")
     self._community_gap = self._read_gap()
     self._community_curve = self._read_curve()
     self._community_support = last_vehicle_supported(ui_state.CP)

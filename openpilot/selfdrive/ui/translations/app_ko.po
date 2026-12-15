@@ -1698,6 +1698,18 @@ msgstr "순정 SCC를 사용하는 현대·기아 일반 CAN 차량에서 MAIN�
 msgid "Engage steering when turning MAIN on? You control speed and braking until stock SCC is active. Brake or CANCEL to disengage."
 msgstr "MAIN을 켤 때 조향을 시작할까요? 순정 SCC 작동 전까지 운전자가 속도와 제동을 담당합니다. 브레이크나 CANCEL로 해제하세요."
 
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Resume steering with GAP"
+msgstr "GAP 길게 눌러 조향 재개"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "With MAIN on and SCC off, hold GAP for 1 to under 3 seconds and release to resume steering only."
+msgstr "MAIN이 켜져 있고 순정 SCC가 꺼져 있을 때 GAP을 1초 이상 3초 미만 누른 뒤 떼면 조향만 재개합니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Resume steering on GAP release? You control speed and braking. GAP may also change the factory distance setting. Applies next drive."
+msgstr "GAP을 길게 눌렀다 떼면 조향을 재개할까요? 속도와 제동은 운전자가 담당합니다. 순정 차간거리 설정도 바뀔 수 있습니다. 다음 시동부터 적용됩니다."
+
 #: openpilot/selfdrive/ui/onroad/hud_renderer.py
 msgid "Steer"
 msgstr "조향만"

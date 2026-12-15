@@ -126,7 +126,8 @@ class Car:
       self.CP.safetyConfigs = [safety_config]
     elif (self.community_gap or main_steering) and self.CP.brand == "hyundai":
       from opendbc.car.hyundai.community import configure_community
-      if configure_community(self.CP, self.community_gap, main_steering=main_steering):
+      gap_resume = main_steering and self.params.get_bool("HyundaiGapSteeringResume")
+      if configure_community(self.CP, self.community_gap, main_steering=main_steering, gap_resume=gap_resume):
         self.community = self.CI.CC.community
 
     if self.CP.secOcRequired:

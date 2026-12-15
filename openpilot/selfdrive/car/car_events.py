@@ -3,6 +3,7 @@ from opendbc.car.structs import car
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.community import main_steering_enabled
+from opendbc.car.hyundai.values import HyundaiSafetyFlags
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
 
@@ -16,26 +17,53 @@ NetworkLocation = structs.CarParams.NetworkLocation
 
 class MainSteering:
   """One physical MAIN press followed by an OFF -> ON transition, independent of stock ACC."""
-  def __init__(self):
+  def __init__(self, gap_resume: bool):
     self.cooldown = int(5 / DT_CTRL)
     self.pending = 0
     self.active = False
+    self.gap_resume = gap_resume
+    self.session = False
+    self.gap_frames = 0
 
-  def update(self, CS, prev):
+  def _gap_released(self, CS):
+    # Count a single new press until release. Panda independently times the physical switch.
+    if (CS.gasPressed or CS.standstill or CS.lowSpeedAlert or CS.steerFaultTemporary or CS.steerFaultPermanent or
+        CS.espActive or CS.espDisabled or CS.stockAeb or CS.stockFcw or CS.cruiseState.nonAdaptive or
+        any(b.type != ButtonType.gapAdjustCruise for b in CS.buttonEvents) or len(CS.buttonEvents) > 1):
+      self.gap_frames = 0
+    elif CS.buttonEvents:
+      held = self.gap_frames
+      self.gap_frames = 1 if CS.buttonEvents[0].pressed and not held else 0
+      return not CS.buttonEvents[0].pressed and int(1 / DT_CTRL) <= held < int(3 / DT_CTRL)
+    elif self.gap_frames:
+      self.gap_frames = min(self.gap_frames + 1, int(3 / DT_CTRL))
+    return False
+
+  def update(self, CS, prev, enabled):
+    if not CS.cruiseState.available:
+      self.session = False
+    elif self.active and enabled:
+      self.session = True
     if (not CS.canValid or CS.parkingBrake or CS.doorOpen or CS.seatbeltUnlatched or CS.gearShifter != GearShifter.drive):
       self.cooldown = int(5 / DT_CTRL)
+      self.session = False
     cancel = any(b.type == ButtonType.cancel and b.pressed for b in CS.buttonEvents)
     if (self.cooldown or cancel or CS.brakePressed or CS.regenBraking or CS.accFaulted or
         CS.cruiseState.enabled or prev.cruiseState.enabled or not prev.canValid):
       self.cooldown = max(0, self.cooldown - 1)
       self.active = False
       self.pending = 0
+      self.gap_frames = 0
       return False
 
     if not prev.cruiseState.available and any(b.type == ButtonType.mainCruise and b.pressed for b in CS.buttonEvents):
       self.pending = int(0.16 / DT_CTRL)
     engage = CS.cruiseState.available and not prev.cruiseState.available and self.pending > 0 and not CS.blockPcmEnable
     self.pending = 0 if CS.cruiseState.available else max(0, self.pending - 1)
+    if self.gap_resume and self.session and prev.cruiseState.available and not enabled and not self.active:
+      engage = self._gap_released(CS)
+    else:
+      self.gap_frames = 0
     self.active = engage or (self.active and CS.cruiseState.available)
     return engage
 
@@ -43,7 +71,9 @@ class MainSteering:
 class CarEvents:
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
-    self.main_steering = MainSteering() if main_steering_enabled(CP) else None
+    self.main_steering = None
+    if main_steering_enabled(CP):
+      self.main_steering = MainSteering(bool(CP.safetyConfigs[0].safetyParam & HyundaiSafetyFlags.COMMUNITY_GAP_RESUME))
 
     self.steering_unpressed = 0
     self.low_speed_alert = False
@@ -54,7 +84,7 @@ class CarEvents:
     if self.CP.brand in ('body', 'mock'):
       return Events()
 
-    events = self.create_common_events(CS, CS_prev)
+    events = self.create_common_events(CS, CS_prev, CC.enabled)
 
     if self.CP.brand == 'chrysler':
       # Low speed steer alert hysteresis logic
@@ -121,7 +151,7 @@ class CarEvents:
 
     return events
 
-  def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState):
+  def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState, enabled: bool = False):
     events = Events()
 
     CI = interfaces[self.CP.carFingerprint]
@@ -211,7 +241,7 @@ class CarEvents:
     # enabling can optionally be blocked by the car interface
     if pcm_enable:
       was_steering_only = self.main_steering is not None and self.main_steering.active
-      if self.main_steering is not None and self.main_steering.update(CS, CS_prev):
+      if self.main_steering is not None and self.main_steering.update(CS, CS_prev, enabled):
         events.add(EventName.buttonEnable)
       elif CS.cruiseState.enabled and not CS_prev.cruiseState.enabled:
         if not CS.blockPcmEnable:
