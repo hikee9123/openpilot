@@ -108,6 +108,22 @@ class Repository:
       raise GitError("fetch" if network else "git")
     return result.stdout.strip()
 
+  def unresolved_lfs(self) -> int | None:
+    """Check the same runtime paths as the launcher, without fetching or hashing models."""
+    entries = self.git("ls-files", "-z", ":(attr:filter=lfs)openpilot/")
+    if not entries:
+      return None
+    missing = 0
+    for name in entries.rstrip("\0").split("\0"):
+      path = Path(self.root) / name
+      try:
+        size = path.stat().st_size
+        if not size or (size <= 1024 and path.read_bytes().startswith(b"version https://git-lfs.github.com/spec/v1")):
+          missing += 1
+      except FileNotFoundError:
+        missing += 1
+    return missing
+
   def checkout(self) -> Checkout:
     try:
       branch = self.git("symbolic-ref", "--short", "HEAD")

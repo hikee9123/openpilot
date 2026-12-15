@@ -14,6 +14,7 @@ from openpilot.selfdrive.modeld.lamp_models import brake_name
 from openpilot.selfdrive.modeld.traffic_model import SignalCompiler, selected
 from openpilot.selfdrive.controls.lib.community_scc import CurveLimit
 from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
+from openpilot.selfdrive.ui.layouts.settings.custom_tabs import CustomTabs, Section
 from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
 from openpilot.selfdrive.ui.layouts.settings.operations import Operations, offroad
@@ -27,7 +28,6 @@ from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.label import gui_label
 from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, button_item, text_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
-from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 DETECTOR_TITLES = {"nano": "Nano", "tiny": "Tiny", "brake8": "YOLOv8n", "brake11": "YOLO11n", "turn12": "YOLOv12n"}
 
@@ -153,108 +153,168 @@ class CustomSettingsLayout(Widget):
               text_item(lambda: tr(status), lambda: self._signal_status(name()))]
 
     local_source = tr_noop("With ignition off, reuse verified builds or compile from bundled files. Only missing or damaged files require a download.")
-    self._scroller = self._child(Scroller([
-      toggle("kegman", tr_noop("Kegman HUD"), tr_noop("If all HUD metrics are off, show CPU, GPU, GPS, steering angle and frame time.")),
-      toggle("kegmanCPU", tr_noop("CPU temperature and load"),
-             tr_noop("Show peak CPU temperature and the busiest core. Each value changes color independently.")),
-      toggle("kegmanGPULoad", tr_noop("GPU temperature and load"),
-             tr_noop("Show peak GPU temperature and GPU load. Each value changes color independently.")),
-      toggle("kegmanBattery", tr_noop("Battery voltage in sidebar"),
-             tr_noop("The gauge shows the input voltage independently of the HUD. The fill follows voltage.")),
-      toggle("kegmanGPS", tr_noop("GPS accuracy and altitude"),
-             tr_noop("Show GPS source, accuracy and altitude. QCOM may show unitless VDOP instead of horizontal accuracy.")),
-      toggle("kegmanAngle", tr_noop("Steering wheel angle"),
-             tr_noop("The angle turns orange beyond 30 degrees and red beyond 55 degrees in either direction.")),
-      toggle("kegmanDistance", tr_noop("Lead vehicle distance"),
-             tr_noop("Show lead distance next to the camera estimate. The lead distance changes color below 15 m and 5 m.")),
-      toggle("kegmanSpeed", tr_noop("Lead vehicle relative speed"),
-             tr_noop("A negative speed means the gap is closing.")),
-      toggle("kegmanLag", tr_noop("UI frame time and car data lag"),
-             tr_noop("Display frame interval and vehicle data processing lag in milliseconds.")),
-      toggle("kegmanEngine", tr_noop("Engine RPM and gear"),
-             tr_noop("Show measured engine speed and gear. EV appears only on identified electric vehicles.")),
-      toggle("tpms", tr_noop("Tire pressure"),
-             tr_noop("Show the four tire pressures in psi next to the driver icon. Front tires are on the top row.")),
-      toggle("BrakeLights", tr_noop("Brake lights"),
-             tr_noop("Show red lights beside the speed unit when the vehicle reports its brake lights are on.")),
-      toggle("StockSccDisplay", tr_noop("Stock SCC distance and gap"),
-             tr_noop("Show the factory cruise distance and gap setting separately from model and radar estimates.")),
-      button_item(lambda: tr("Hyundai Community SCC"), lambda: self._gap_options()[self._community_gap],
-                  self._community_description, self._choose_gap, enabled=self._models.editable),
-      button_item(lambda: tr("SCC curve threshold"), lambda: f"{self._community_curve} km/h",
-                  lambda: tr("Above this speed, curves can lower the SCC target. Applies next drive."),
-                  self._choose_curve, enabled=lambda: self._community_gap > 0 and self._models.editable()),
-      toggle("ShowDebugMessage", tr_noop("Vehicle trace"),
-             tr_noop("Show three lines of vehicle, signal and diagnostic data. Missing readings appear as dashes.")),
-      toggle("PedalColors", tr_noop("Pedal colors on speedometer"),
-             tr_noop("The speed turns red when braking and green when pressing the accelerator.")),
-      toggle("ShowCarTracking", tr_noop("Vehicle tracking"),
-             tr_noop("Yellow marks your lane, blue the left lane and green the right. Red marks close or rapidly approaching vehicles."),
-             tr_noop("Fused matches take priority over camera, then radar. Ties favor the nearest vehicle. Empty lanes show None.")),
-      toggle("VehicleMotion", tr_noop("Vehicle motion estimates"),
-             tr_noop("With vehicle tracking on, show lead deceleration and adjacent vehicles moving toward your lane. These are estimates.")),
-      toggle("RearLamps", tr_noop("Rear lamp estimates (experimental)"),
-             tr_noop("Uses red brightness changes and flashing amber lights in the narrow camera. Requires vehicle tracking. May miss or misread lights.")),
-      compile_button(lambda: DEFAULTS, tr_noop("Compile default dashboard models"),
-                     tr_noop("Prepare Nano, YOLOv8n and YOLOv12n in order. Model selection and detection settings stay unchanged.")),
-      compile_button(lambda: ALL_MODELS, tr_noop("Compile all five dashboard models"), local_source),
-      text_item(lambda: tr("Dashboard model preparation"), self._batch_status),
-      toggle("RearBrake11", tr_noop("Use YOLO11n for brake lamps"),
-             tr_noop("Off selects YOLOv8n. Disable brake lamp AI before switching models.")),
-      *installer(lambda: brake_name(ui_state.custom), tr_noop("Prepare brake lamp AI"), local_source, tr_noop("Brake lamp model")),
-      toggle("RearBrakeAI", tr_noop("Brake lamp AI (experimental)"),
-             tr_noop("While moving, compare tracked vehicles with brake lamp detections. AI estimates can be wrong.")),
-      *installer(lambda: "turn12", tr_noop("Prepare turn signal AI"), local_source, tr_noop("Turn signal model")),
-      toggle("RearTurnAI", tr_noop("Turn signal AI (experimental)"),
-             tr_noop("While moving, compare left and right predictions with flashing lights. Both models share a processing limit.")),
-      toggle("DepartureAlert", tr_noop("Departure reminders"),
-             tr_noop("Remind me once while stopped in Drive. Always check traffic and signals before moving.")),
-      toggle("DepartureLead", tr_noop("Lead vehicle departure"),
-             tr_noop("Notify me when the stopped vehicle ahead starts moving away.")),
-      toggle("DeparturePrediction", tr_noop("AI reminder to check the signal"),
-             tr_noop("Without a lead vehicle, use a change in predicted motion. This does not detect a green light and can be wrong.")),
-      toggle("DepartureMessage", tr_noop("Show departure messages")),
-      toggle("DepartureSound", tr_noop("Play departure chimes")),
-      ListItem(lambda: tr("Departure chime volume"), action_item=DisplayValue("DepartureVolume")),
-      ListItem(lambda: tr("Minimum stop time"), action_item=DisplayValue("DepartureStopSeconds")),
-      ListItem(lambda: tr("Departure message duration"), action_item=DisplayValue("DepartureMessageSeconds")),
-      button_item(lambda: tr("Preview departure chimes"), lambda: tr("RETRY") if self._preview_failed else tr("PLAY"),
-                  lambda: tr("With ignition off, preview lead departure, AI prediction and signal change chimes in order."),
-                  self._preview, enabled=self._can_preview),
-      toggle("SignalTiny", tr_noop("Use OpenLenda Tiny"),
-             tr_noop("Turn detection off to switch models. Off selects Nano. Prepare the model before enabling detection.")),
-      *installer(lambda: selected(ui_state.custom), tr_noop("Prepare traffic light model"), local_source, tr_noop("Traffic light model")),
-      toggle("SignalDetection", tr_noop("Traffic light detection (experimental)"),
-             tr_noop("Only while stopped in Drive. The detected signal may belong to another lane. Check the intersection yourself.")),
-      toggle("SignalDisplay", tr_noop("Show detected signal")),
-      toggle("SignalBox", tr_noop("Outline signal in narrow camera view")),
-      toggle("SignalAlerts", tr_noop("Signal change reminder"),
-             tr_noop("Requires departure reminders. Uses camera evidence instead of AI motion prediction. No reminder if a lead was seen.")),
-      toggle("SignalChime", tr_noop("Signal change chime"),
-             tr_noop("Requires signal change reminders and departure chimes.")),
-      toggle("SignalLeft", tr_noop("Include left arrows with left blinker")),
-      toggle("SignalDebug", tr_noop("Show signal confidence and processing time")),
-      toggle("SignalLog", tr_noop("Log signal changes without images")),
-      toggle("DUAL_CAMERA_VIEW", tr_noop("Dual camera view"),
-             tr_noop("The wide view is on the left and the road overlay on the right. If a feed stops, the remaining camera fills the screen.")),
-      ListItem(lambda: tr("Brightness offset"),
-               description=lambda: tr("Each step adjusts automatic brightness by 5% while driving and parked. The minimum scale is 20%."),
-               action_item=DisplayValue("ParamBrightness")),
-      ListItem(lambda: tr("Screen fade delay"),
-               description=lambda: tr("After ignition off, the screen dims briefly before fading for one minute. Off disables automatic fading."),
-               action_item=DisplayValue("ParamAutoScreenOff")),
-      toggle("ParamScreenOffAfterFade", tr_noop("Turn screen off after fading"),
-             tr_noop("When disabled, the display stays dim. Touch the screen to wake it.")),
-      ListItem(lambda: tr("Shutdown after driving"),
-               description=lambda: tr("After driving above 36 km/h, the timer starts at ignition off. Tap Home or open settings to cancel.") +
-                                   " " + tr("Shutdown waits for updates to finish."),
-               action_item=DisplayValue("PowerOffSeconds")),
-      ListItem(lambda: tr("Shutdown presets"),
-               description=lambda: tr("Hold + or - for 1, 3 or 5 seconds to adjust by 5, 10 or 60 seconds per step."),
-               action_item=ShutdownPresets()),
-      *self._models.items,
-      *self._operations.items,
-    ], line_separator=True))
+    sections = {
+      tr_noop("UI"): [
+        Section(tr_noop("HUD metrics")),
+        toggle("kegman", tr_noop("Kegman HUD"), tr_noop("If all HUD metrics are off, show CPU, GPU, GPS, steering angle and frame time.")),
+        toggle("kegmanCPU", tr_noop("CPU temperature and load"),
+               tr_noop("Show peak CPU temperature and the busiest core. Each value changes color independently.")),
+        toggle("kegmanGPULoad", tr_noop("GPU temperature and load"),
+               tr_noop("Show peak GPU temperature and GPU load. Each value changes color independently.")),
+        toggle("kegmanBattery", tr_noop("Battery voltage in sidebar"),
+               tr_noop("The gauge shows the input voltage independently of the HUD. The fill follows voltage.")),
+        toggle("kegmanGPS", tr_noop("GPS accuracy and altitude"),
+               tr_noop("Show GPS source, accuracy and altitude. QCOM may show unitless VDOP instead of horizontal accuracy.")),
+        toggle("kegmanAngle", tr_noop("Steering wheel angle"),
+               tr_noop("The angle turns orange beyond 30 degrees and red beyond 55 degrees in either direction.")),
+        toggle("kegmanDistance", tr_noop("Lead vehicle distance"),
+               tr_noop("Show lead distance next to the camera estimate. The lead distance changes color below 15 m and 5 m.")),
+        toggle("kegmanSpeed", tr_noop("Lead vehicle relative speed"),
+               tr_noop("A negative speed means the gap is closing.")),
+        toggle("kegmanLag", tr_noop("UI frame time and car data lag"),
+               tr_noop("Display frame interval and vehicle data processing lag in milliseconds.")),
+        toggle("kegmanEngine", tr_noop("Engine RPM and gear"),
+               tr_noop("Show measured engine speed and gear. EV appears only on identified electric vehicles.")),
+        Section(tr_noop("Vehicle and camera")),
+        toggle("tpms", tr_noop("Tire pressure"),
+               tr_noop("Show the four tire pressures in psi next to the driver icon. Front tires are on the top row.")),
+        toggle("BrakeLights", tr_noop("Brake lights"),
+               tr_noop("Show red lights beside the speed unit when the vehicle reports its brake lights are on.")),
+        toggle("StockSccDisplay", tr_noop("Stock SCC distance and gap"),
+               tr_noop("Show the factory cruise distance and gap setting separately from model and radar estimates.")),
+        toggle("ShowDebugMessage", tr_noop("Vehicle trace"),
+               tr_noop("Show three lines of vehicle, signal and diagnostic data. Missing readings appear as dashes.")),
+        toggle("PedalColors", tr_noop("Pedal colors on speedometer"),
+               tr_noop("The speed turns red when braking and green when pressing the accelerator.")),
+        toggle("DUAL_CAMERA_VIEW", tr_noop("Dual camera view"),
+               tr_noop("The wide view is on the left and the road overlay on the right. If a feed stops, the remaining camera fills the screen.")),
+      ],
+      tr_noop("Community"): [
+        Section(tr_noop("Cruise settings")),
+        button_item(lambda: tr("Hyundai Community SCC"), lambda: self._gap_options()[self._community_gap],
+                    self._community_description, self._choose_gap, enabled=self._models.editable),
+        button_item(lambda: tr("SCC curve threshold"), lambda: f"{self._community_curve} km/h",
+                    lambda: tr("Above this speed, curves can lower the SCC target. Applies next drive."),
+                    self._choose_curve, enabled=lambda: self._community_gap > 0 and self._models.editable()),
+        Section(tr_noop("Screen and power")),
+        ListItem(lambda: tr("Brightness offset"),
+                 description=lambda: tr("Each step adjusts automatic brightness by 5% while driving and parked. The minimum scale is 20%."),
+                 action_item=DisplayValue("ParamBrightness")),
+        ListItem(lambda: tr("Screen fade delay"),
+                 description=lambda: tr("After ignition off, the screen dims briefly before fading for one minute. Off disables automatic fading."),
+                 action_item=DisplayValue("ParamAutoScreenOff")),
+        toggle("ParamScreenOffAfterFade", tr_noop("Turn screen off after fading"),
+               tr_noop("When disabled, the display stays dim. Touch the screen to wake it.")),
+        ListItem(lambda: tr("Shutdown after driving"),
+                 description=lambda: tr("After driving above 36 km/h, the timer starts at ignition off. Tap Home or open settings to cancel.") +
+                                     " " + tr("Shutdown waits for updates to finish."),
+                 action_item=DisplayValue("PowerOffSeconds")),
+        ListItem(lambda: tr("Shutdown presets"),
+                 description=lambda: tr("Hold + or - for 1, 3 or 5 seconds to adjust by 5, 10 or 60 seconds per step."),
+                 action_item=ShutdownPresets()),
+      ],
+      tr_noop("Vehicle AI"): [
+        Section(tr_noop("Tracking and motion")),
+        toggle("ShowCarTracking", tr_noop("Vehicle tracking"),
+               tr_noop("Yellow marks your lane, blue the left lane and green the right. Red marks close or rapidly approaching vehicles."),
+               tr_noop("Fused matches take priority over camera, then radar. Ties favor the nearest vehicle. Empty lanes show None.")),
+        toggle("VehicleMotion", tr_noop("Vehicle motion estimates"),
+               tr_noop("With vehicle tracking on, show lead deceleration and adjacent vehicles moving toward your lane. These are estimates.")),
+        toggle("RearLamps", tr_noop("Rear lamp estimates (experimental)"),
+               tr_noop("Uses red brightness changes and flashing amber lights in the narrow camera. Requires vehicle tracking. May miss or misread lights.")),
+        Section(tr_noop("Dashboard models")),
+        compile_button(lambda: DEFAULTS, tr_noop("Compile default dashboard models"),
+                       tr_noop("Prepare Nano, YOLOv8n and YOLOv12n in order. Model selection and detection settings stay unchanged.")),
+        compile_button(lambda: ALL_MODELS, tr_noop("Compile all five dashboard models"), local_source),
+        text_item(lambda: tr("Dashboard model preparation"), self._batch_status),
+        Section(tr_noop("Brake lamps and turn signals")),
+        toggle("RearBrake11", tr_noop("Use YOLO11n for brake lamps"),
+               tr_noop("Off selects YOLOv8n. Disable brake lamp AI before switching models.")),
+        *installer(lambda: brake_name(ui_state.custom), tr_noop("Prepare brake lamp AI"), local_source, tr_noop("Brake lamp model")),
+        toggle("RearBrakeAI", tr_noop("Brake lamp AI (experimental)"),
+               tr_noop("While moving, compare tracked vehicles with brake lamp detections. AI estimates can be wrong.")),
+        *installer(lambda: "turn12", tr_noop("Prepare turn signal AI"), local_source, tr_noop("Turn signal model")),
+        toggle("RearTurnAI", tr_noop("Turn signal AI (experimental)"),
+               tr_noop("While moving, compare left and right predictions with flashing lights. Both models share a processing limit.")),
+      ],
+      tr_noop("Signals"): [
+        Section(tr_noop("Signal recognition")),
+        toggle("SignalTiny", tr_noop("Use OpenLenda Tiny"),
+               tr_noop("Turn detection off to switch models. Off selects Nano. Prepare the model before enabling detection.")),
+        *installer(lambda: selected(ui_state.custom), tr_noop("Prepare traffic light model"), local_source, tr_noop("Traffic light model")),
+        toggle("SignalDetection", tr_noop("Traffic light detection (experimental)"),
+               tr_noop("Only while stopped in Drive. The detected signal may belong to another lane. Check the intersection yourself.")),
+        Section(tr_noop("Display and reminders")),
+        toggle("SignalDisplay", tr_noop("Show detected signal")),
+        toggle("SignalBox", tr_noop("Outline signal in narrow camera view")),
+        toggle("SignalAlerts", tr_noop("Signal change reminder"),
+               tr_noop("Requires departure reminders. Uses camera evidence instead of AI motion prediction. No reminder if a lead was seen.")),
+        toggle("SignalChime", tr_noop("Signal change chime"),
+               tr_noop("Requires signal change reminders and departure chimes.")),
+        toggle("SignalLeft", tr_noop("Include left arrows with left blinker")),
+        toggle("SignalDebug", tr_noop("Show signal confidence and processing time")),
+        toggle("SignalLog", tr_noop("Log signal changes without images")),
+      ],
+      tr_noop("Departure"): [
+        Section(tr_noop("Reminder triggers")),
+        toggle("DepartureAlert", tr_noop("Departure reminders"),
+               tr_noop("Remind me once while stopped in Drive. Always check traffic and signals before moving.")),
+        toggle("DepartureLead", tr_noop("Lead vehicle departure"),
+               tr_noop("Notify me when the stopped vehicle ahead starts moving away.")),
+        toggle("DeparturePrediction", tr_noop("AI reminder to check the signal"),
+               tr_noop("Without a lead vehicle, use a change in predicted motion. This does not detect a green light and can be wrong.")),
+        toggle("DepartureMessage", tr_noop("Show departure messages")),
+        toggle("DepartureSound", tr_noop("Play departure chimes")),
+        Section(tr_noop("Volume and timing")),
+        ListItem(lambda: tr("Departure chime volume"), action_item=DisplayValue("DepartureVolume")),
+        ListItem(lambda: tr("Minimum stop time"), action_item=DisplayValue("DepartureStopSeconds")),
+        ListItem(lambda: tr("Departure message duration"), action_item=DisplayValue("DepartureMessageSeconds")),
+        button_item(lambda: tr("Preview departure chimes"), lambda: tr("RETRY") if self._preview_failed else tr("PLAY"),
+                    lambda: tr("With ignition off, preview lead departure, AI prediction and signal change chimes in order."),
+                    self._preview, enabled=self._can_preview),
+      ],
+      tr_noop("Model"): [
+        Section(tr_noop("Model selection and compilation")),
+        *self._models.items,
+      ],
+      tr_noop("Git"): [
+        Section(tr_noop("Logging and updates")),
+        *self._operations.items,
+      ],
+    }
+    saved = ui_state.params.get("CustomParam")
+    initial = saved.get("CustomTab", 0) if isinstance(saved, dict) else 0
+    self._tabs = self._child(CustomTabs(sections, initial, self._tab_changed))
+
+  def _tab_changed(self, index: int):
+    ui_state.set_custom("CustomTab", index)
+    if self._tabs.current == "Git":
+      self._operations.check_lfs()
+
+  def _tab_badges(self):
+    badges = {}
+    compiler = self._models.compiler
+    if compiler.busy:
+      badges["Model"] = f"{compiler.progress}%"
+    elif compiler.storage_error or self._models.state.status == "failed":
+      badges["Model"] = "!"
+
+    job = self._signals
+    if job.busy and job.name is not None:
+      progress = f"{job.queue.index(job.name) + 1}/{len(job.queue)}"
+      if len(job.queue) > 1 or job.name in ("brake8", "brake11", "turn12"):
+        badges["Vehicle AI"] = progress
+      if job.name in ("nano", "tiny"):
+        badges["Signals"] = progress
+    for name, status in job.results.copy().items():
+      if status in ("failed", "storage"):
+        badges["Signals" if name in ("nano", "tiny") else "Vehicle AI"] = "!"
+
+    if self._operations.busy or self._operations.monitor.status in ("running", "requested"):
+      badges["Git"] = "..."
+    elif self._operations.monitor.error or self._operations.lfs_missing:
+      badges["Git"] = "!"
+    return badges
 
   @staticmethod
   def _read_gap():
@@ -374,6 +434,8 @@ class CustomSettingsLayout(Widget):
     self._community_curve = self._read_curve()
     self._community_support = last_vehicle_supported(ui_state.CP)
     self._signals.open()
+    if self._tabs.current == "Git":
+      self._operations.check_lfs()
 
   def _render(self, rect):
     self._operations.refresh()
@@ -382,4 +444,5 @@ class CustomSettingsLayout(Widget):
     for key, action in self._toggles.items():
       if action.get_state() != ui_state.custom[key]:
         action.set_state(bool(ui_state.custom[key]))
-    self._scroller.render(rect)
+    self._tabs.badges = self._tab_badges()
+    self._tabs.render(rect)

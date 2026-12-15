@@ -1797,3 +1797,107 @@ msgstr "{}km/h 설정 확인 중"
 #: openpilot/selfdrive/ui/onroad/community.py
 msgid "SET− to confirm {} km/h"
 msgstr "SET−로 {}km/h 확인"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "UI"
+msgstr "UI"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Community"
+msgstr "커뮤니티"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Vehicle AI"
+msgstr "차량 AI"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Signals"
+msgstr "신호등"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Departure"
+msgstr "출발 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Model"
+msgstr "모델"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Git"
+msgstr "Git"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "HUD metrics"
+msgstr "HUD 정보"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Vehicle and camera"
+msgstr "차량 정보 및 카메라"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Cruise settings"
+msgstr "크루즈 설정"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Screen and power"
+msgstr "화면 및 전원"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Tracking and motion"
+msgstr "차량 추적 및 움직임"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Dashboard models"
+msgstr "표시용 AI 모델"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Brake lamps and turn signals"
+msgstr "브레이크등 및 방향지시등"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Signal recognition"
+msgstr "신호등 인식"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Display and reminders"
+msgstr "화면 표시 및 알림"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Reminder triggers"
+msgstr "알림 조건"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Volume and timing"
+msgstr "볼륨 및 시간"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Model selection and compilation"
+msgstr "주행 모델 선택 및 컴파일"
+
+#: openpilot/selfdrive/ui/layouts/settings/custom.py
+msgid "Logging and updates"
+msgstr "로그 및 업데이트"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Runtime LFS files"
+msgstr "실행용 LFS 파일"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Checks for missing files and LFS pointers when this tab opens. No downloads or checksum checks."
+msgstr "탭을 열 때 누락된 파일과 LFS 포인터를 확인합니다. 다운로드나 체크섬 검사는 수행하지 않습니다."
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Checking files"
+msgstr "파일 확인 중"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "Status unavailable"
+msgstr "확인 불가"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "{} unresolved"
+msgstr "미복구 {}개"
+
+#: openpilot/selfdrive/ui/layouts/settings/operations.py
+msgid "All files present"
+msgstr "모두 설치됨"

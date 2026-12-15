@@ -72,6 +72,8 @@ class Operations:
     self.prompt = None
     self.next_refresh = 0.
     self.monitor = ui_state.git_monitor
+    self.lfs_worker: threading.Thread | None = None
+    self.lfs_missing: int | None = None
     self.record = toggle_item(lambda: tr("Enable logging"),
                               lambda: tr("Save drives, camera recordings and boot logs. Existing uploads, diagnostic logs and live streams are unaffected."),
                               self.params.get("EnableLogging") is not False, lambda value: self.save("EnableLogging", value), enabled=offroad)
@@ -89,7 +91,30 @@ class Operations:
       text_item(lambda: tr("Git status"), self.status_text,
                 description=lambda: tr("Turn ignition off to change recording or update settings. Tap for the latest result.") + " " +
                                     self.status_text()),
+      text_item(lambda: tr("Runtime LFS files"), self.lfs_status,
+                description=lambda: tr("Checks for missing files and LFS pointers when this tab opens. No downloads or checksum checks.")),
     ]
+
+  def check_lfs(self):
+    if self.lfs_worker is not None and self.lfs_worker.is_alive():
+      return
+
+    def inspect():
+      try:
+        drop_realtime()
+        self.lfs_missing = self.repo.unresolved_lfs()
+      except (GitError, OSError):
+        self.lfs_missing = None
+
+    self.lfs_worker = threading.Thread(target=inspect, daemon=True, name="lfs-status")
+    self.lfs_worker.start()
+
+  def lfs_status(self):
+    if self.lfs_worker is not None and self.lfs_worker.is_alive():
+      return tr("Checking files")
+    if self.lfs_missing is None:
+      return tr("Status unavailable")
+    return tr("{} unresolved").format(self.lfs_missing) if self.lfs_missing else tr("All files present")
 
   def editable(self):
     return (not self.busy and self.monitor.status not in ("requested", "stalled") and offroad()

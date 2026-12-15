@@ -132,3 +132,24 @@ def test_remote_selection_and_detached_head(checkout):
 def test_remote_label_hides_credentials():
   assert remote_name("https://user:password@github.com/owner/repo.git?token=secret") == "github.com/owner/repo"
   assert remote_name("git@github.com:owner/repo.git") == "github.com/owner/repo"
+
+
+def test_runtime_lfs_status_is_read_only(tmp_path):
+  git(tmp_path, "init")
+  repo = Repository(tmp_path)
+  assert repo.unresolved_lfs() is None
+  runtime = tmp_path / "openpilot"
+  runtime.mkdir()
+  paths = [runtime / "model file", runtime / "updater", runtime / "asset", tmp_path / "docs"]
+  for path in paths:
+    path.write_bytes(b"data")
+  git(tmp_path, "add", ".")
+  (tmp_path / ".gitattributes").write_text("* filter=lfs -text\n")
+  assert repo.unresolved_lfs() == 0
+  pointer = b"version https://git-lfs.github.com/spec/v1\n"
+  paths[0].unlink()
+  paths[1].write_bytes(pointer)
+  paths[2].write_bytes(b"")
+  paths[3].write_bytes(pointer)
+  assert repo.unresolved_lfs() == 3
+  assert not paths[0].exists() and paths[1].read_bytes() == pointer
