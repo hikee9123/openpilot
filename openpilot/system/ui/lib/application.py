@@ -104,8 +104,8 @@ class TextAlignmentVertical(IntEnum):
 
 
 def font_fallback(font: rl.Font) -> rl.Font:
-  """Korean uses per-run fallback instead of replacing the entire string."""
-  if multilang.language in NOTO_FONTS:
+  """Use the selected language's font for the whole string, including HUD numbers."""
+  if multilang.requires_font_fallback():
     return gui_app.fallback_font()
   return font
 
@@ -669,6 +669,8 @@ class GuiApplication:
 
   def fallback_font(self) -> rl.Font:
     language = multilang.language
+    if language == "ko":
+      return self.font(FontWeight.UNIFONT)
     if language not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
@@ -680,13 +682,10 @@ class GuiApplication:
       self._fallback_fonts[language] = font
     return self._fallback_fonts[language]
 
-  def korean_layout(self, font: rl.Font, text: str, size: float, spacing: float) -> KoreanLayout | None:
-    if multilang.language != "ko" or text.isascii() or font is self._fonts.get(FontWeight.UNIFONT):
+  def korean_layout(self, text: str, size: float, spacing: float) -> KoreanLayout | None:
+    if multilang.language != "ko" or text.isascii() or self._korean is None:
       return None
-    if self._korean is None:
-      translations = TRANSLATIONS_DIR.joinpath("app_ko.po").read_text(encoding="utf-8")
-      self._korean = KoreanText(FONT_DIR, translations)
-    return self._korean.layout(font, text, size, spacing)
+    return self._korean.layout(text, size, spacing)
 
   @property
   def width(self):
@@ -701,7 +700,9 @@ class GuiApplication:
     unifont_chars = set(base_chars)
     for language, code in multilang.languages.items():
       unifont_chars.update(language)
-      if code not in FONT_FALLBACK_LANGUAGES:
+      if code == "ko":
+        unifont_chars.update(TRANSLATIONS_DIR.joinpath("app_ko.po").read_text(encoding="utf-8"))
+      elif code not in FONT_FALLBACK_LANGUAGES:
         base_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
 
     self._font_chars = base_chars
@@ -714,6 +715,7 @@ class GuiApplication:
         if font_weight_file != FontWeight.UNIFONT:
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         self._fonts[font_weight_file] = font
+    self._korean = KoreanText(FONT_DIR.joinpath(FontWeight.UNIFONT), self.font(FontWeight.UNIFONT), unifont_chars)
     if multilang.language in NOTO_FONTS:
       self.fallback_font()
 
@@ -723,7 +725,7 @@ class GuiApplication:
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
       size = font_size * FONT_SCALE
-      layout = self.korean_layout(font, text, size, spacing)
+      layout = self.korean_layout(text, size, spacing)
       if layout is not None:
         for run in layout.runs:
           pos = rl.Vector2(position.x + run.x, position.y + run.y)
