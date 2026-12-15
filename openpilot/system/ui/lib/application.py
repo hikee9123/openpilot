@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from importlib.resources import as_file, files
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE, PC
+from openpilot.system.ui.lib.korean import KoreanLayout, KoreanText
 from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
 from openpilot.common.realtime import Ratekeeper
 
@@ -71,7 +72,6 @@ FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
 NOTO_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
-  "ko": "NotoSansCJKkr-Regular.otf",
   "th": "NotoSansThai-Regular.ttf",
   "zh-CHS": "NotoSansCJKsc-Regular.otf",
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
@@ -104,8 +104,8 @@ class TextAlignmentVertical(IntEnum):
 
 
 def font_fallback(font: rl.Font) -> rl.Font:
-  """Use a Noto fallback for languages not covered by Inter."""
-  if multilang.requires_font_fallback():
+  """Korean uses per-run fallback instead of replacing the entire string."""
+  if multilang.language in NOTO_FONTS:
     return gui_app.fallback_font()
   return font
 
@@ -195,6 +195,7 @@ class GuiApplication:
 
     self._fonts: dict[FontWeight, rl.Font] = {}
     self._fallback_fonts: dict[str, rl.Font] = {}
+    self._korean: KoreanText | None = None
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
@@ -557,6 +558,9 @@ class GuiApplication:
     for font in self._fallback_fonts.values():
       rl.unload_font(font)
     self._fallback_fonts = {}
+    if self._korean is not None:
+      self._korean.close()
+      self._korean = None
 
     if not PC:
       self._mouse.stop()
@@ -676,6 +680,14 @@ class GuiApplication:
       self._fallback_fonts[language] = font
     return self._fallback_fonts[language]
 
+  def korean_layout(self, font: rl.Font, text: str, size: float, spacing: float) -> KoreanLayout | None:
+    if multilang.language != "ko" or text.isascii() or font is self._fonts.get(FontWeight.UNIFONT):
+      return None
+    if self._korean is None:
+      translations = TRANSLATIONS_DIR.joinpath("app_ko.po").read_text(encoding="utf-8")
+      self._korean = KoreanText(FONT_DIR, translations)
+    return self._korean.layout(font, text, size, spacing)
+
   @property
   def width(self):
     return self._width
@@ -702,7 +714,7 @@ class GuiApplication:
         if font_weight_file != FontWeight.UNIFONT:
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         self._fonts[font_weight_file] = font
-    if multilang.requires_font_fallback():
+    if multilang.language in NOTO_FONTS:
       self.fallback_font()
 
   def _patch_text_functions(self):
@@ -710,8 +722,15 @@ class GuiApplication:
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
+      size = font_size * FONT_SCALE
+      layout = self.korean_layout(font, text, size, spacing)
+      if layout is not None:
+        for run in layout.runs:
+          pos = rl.Vector2(position.x + run.x, position.y + run.y)
+          orig_draw_text_ex(run.font, run.text, pos, size, spacing, tint)
+        return
       font = font_fallback(font)
-      return orig_draw_text_ex(font, text, position, font_size * FONT_SCALE, spacing, tint)
+      return orig_draw_text_ex(font, text, position, size, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)
 
