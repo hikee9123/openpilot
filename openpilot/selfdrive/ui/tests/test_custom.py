@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.selfdrive.ui.custom import DisplayFade, OffroadTimer, display_settings, fill_ui_settings, updated_settings
@@ -243,26 +245,33 @@ def test_legacy_full_event_decode():
     assert full["userInterface"]["kegmanGPULoad"] == 17
 
 
-def test_model_work_requires_current_panda_and_ignition_off():
+@pytest.mark.parametrize("harness", [log.PandaState.HarnessStatus.normal, log.PandaState.HarnessStatus.flipped,
+                                     log.PandaState.HarnessStatus.notConnected])
+def test_model_work_requires_current_panda_and_ignition_off(harness):
   from types import SimpleNamespace
-  from openpilot.selfdrive.ui.custom import model_offroad
+  from openpilot.selfdrive.ui.custom import harness_connected, model_offroad
 
   class Messages(dict):
     alive = {"pandaStates": True, "deviceState": True}
     valid = alive.copy()
     recv_time = {"pandaStates": 9.95, "deviceState": 9.5}
 
-  panda = SimpleNamespace(pandaType=log.PandaState.PandaType.tres, harnessStatus=1, ignitionLine=False, ignitionCan=False)
+  panda = SimpleNamespace(pandaType=log.PandaState.PandaType.tres, harnessStatus=harness, ignitionLine=False, ignitionCan=False)
   sm = Messages(deviceState=SimpleNamespace(started=False), pandaStates=[panda])
   assert model_offroad(sm, 10.)
+  assert harness_connected(sm) == (harness != log.PandaState.HarnessStatus.notConnected)
   for signal in ("pandaStates", "deviceState"):
     for field in (sm.alive, sm.valid, sm.recv_time):
       prev = field[signal]
       field[signal] = False
       assert not model_offroad(sm, 10.)
       field[signal] = prev
-  for key, value in (("ignitionLine", True), ("ignitionCan", True), ("pandaType", log.PandaState.PandaType.unknown),
-                     ("harnessStatus", log.PandaState.HarnessStatus.notConnected)):
+    prev = sm.recv_time[signal]
+    for stamp in (7., 10.1):
+      sm.recv_time[signal] = stamp
+      assert not model_offroad(sm, 10.)
+    sm.recv_time[signal] = prev
+  for key, value in (("ignitionLine", True), ("ignitionCan", True), ("pandaType", log.PandaState.PandaType.unknown)):
     prev = getattr(panda, key)
     setattr(panda, key, value)
     assert not model_offroad(sm, 10.)
@@ -271,10 +280,16 @@ def test_model_work_requires_current_panda_and_ignition_off():
   sm["deviceState"].started = True
   assert not model_offroad(sm, 10.)
   sm["deviceState"].started = False
+  sm["carState"] = SimpleNamespace(vEgo=4.)
+  sm.alive["carState"] = sm.valid["carState"] = True
+  assert not model_offroad(sm, 10.)
+  sm["carState"].vEgo = 0.
+  assert model_offroad(sm, 10.)
   sm["pandaStates"].append(SimpleNamespace(pandaType=panda.pandaType, ignitionCan=True, ignitionLine=False))
   assert not model_offroad(sm, 10.)
   sm["pandaStates"].clear()
   assert not model_offroad(sm, 10.)
+  assert not harness_connected(sm)
 
 
 def test_shutdown_guard():

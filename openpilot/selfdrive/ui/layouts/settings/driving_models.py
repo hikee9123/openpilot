@@ -219,7 +219,7 @@ class DrivingModels:
       return
 
     def selected(result):
-      if result == DialogResult.CONFIRM:
+      if result == DialogResult.CONFIRM and self.editable():
         self.compiler.start(dialog.selection)
         self.open()
 

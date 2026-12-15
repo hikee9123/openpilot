@@ -13,7 +13,7 @@ from openpilot.selfdrive.modeld.dashboard_bundle import ALL_MODELS, DEFAULTS
 from openpilot.selfdrive.modeld.lamp_models import brake_name
 from openpilot.selfdrive.modeld.traffic_model import SignalCompiler, selected
 from openpilot.selfdrive.controls.lib.community_scc import CurveLimit
-from openpilot.selfdrive.ui.custom import RANGES, shutdown_step
+from openpilot.selfdrive.ui.custom import RANGES, harness_connected, shutdown_step
 from openpilot.selfdrive.ui.layouts.settings.custom_tabs import CustomTabs, Section
 from openpilot.selfdrive.ui.layouts.settings.driving_models import DrivingModels
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import RepeatButton
@@ -120,14 +120,14 @@ class CustomSettingsLayout(Widget):
           return not ui_state.custom["RearBrakeAI"] and self._models.editable()
         if key in ("RearBrakeAI", "RearTurnAI"):
           name = brake_name(ui_state.custom) if key == "RearBrakeAI" else "turn12"
-          return self._models.editable() and (ui_state.custom[key] or
-                                             (ui_state.custom["ShowCarTracking"] and ui_state.custom["RearLamps"] and self._signals.ready(name)))
+          return self._connected_editable() and (ui_state.custom[key] or
+                                                 (ui_state.custom["ShowCarTracking"] and ui_state.custom["RearLamps"] and self._signals.ready(name)))
         if key in ("VehicleMotion", "RearLamps"):
           return bool(ui_state.custom["ShowCarTracking"])
         if key == "SignalTiny":
           return not ui_state.custom["SignalDetection"] and self._models.editable()
         if key == "SignalDetection":
-          return self._models.editable() and (ui_state.custom[key] or self._signals.ready(selected(ui_state.custom)))
+          return self._connected_editable() and (ui_state.custom[key] or self._signals.ready(selected(ui_state.custom)))
         return not dependent or bool(ui_state.custom["kegman"])
 
       item = toggle_item(lambda: tr(title), lambda: " ".join(tr(line) for line in description), bool(ui_state.custom[key]),
@@ -192,10 +192,10 @@ class CustomSettingsLayout(Widget):
       tr_noop("Community"): [
         Section(tr_noop("Cruise settings")),
         button_item(lambda: tr("Hyundai Community SCC"), lambda: self._gap_options()[self._community_gap],
-                    self._community_description, self._choose_gap, enabled=self._models.editable),
+                    self._community_description, self._choose_gap, enabled=self._connected_editable),
         button_item(lambda: tr("SCC curve threshold"), lambda: f"{self._community_curve} km/h",
                     lambda: tr("Above this speed, curves can lower the SCC target. Applies next drive."),
-                    self._choose_curve, enabled=lambda: self._community_gap > 0 and self._models.editable()),
+                    self._choose_curve, enabled=lambda: self._community_gap > 0 and self._connected_editable()),
         Section(tr_noop("Screen and power")),
         ListItem(lambda: tr("Brightness offset"),
                  description=lambda: tr("Each step adjusts automatic brightness by 5% while driving and parked. The minimum scale is 20%."),
@@ -337,14 +337,18 @@ class CustomSettingsLayout(Widget):
   def _read_curve():
     return CurveLimit(ui_state.params.get("HyundaiCommunityCurveKph", return_default=True)).threshold
 
+  def _connected_editable(self):
+    # Standalone preparation must not unlock SCC settings or detector activation.
+    return self._models.editable() and harness_connected(ui_state.sm)
+
   def _choose_curve(self):
-    if not self._community_gap or not self._models.editable():
+    if not self._community_gap or not self._connected_editable():
       return
     speeds = range(30, 101, 5)
     options = [f"{speed} km/h" for speed in speeds]
 
     def select(result):
-      if result == DialogResult.CONFIRM and self._community_gap and self._models.editable():
+      if result == DialogResult.CONFIRM and self._community_gap and self._connected_editable():
         ui_state.params.put("HyundaiCommunityCurveKph", speeds[options.index(dialog.selection)], block=True)
         self._community_curve = self._read_curve()
 
@@ -352,17 +356,17 @@ class CustomSettingsLayout(Widget):
     gui_app.push_widget(dialog)
 
   def _choose_gap(self):
-    if not self._models.editable():
+    if not self._connected_editable():
       return
     options = self._gap_options()
 
     def select(result):
-      if result != DialogResult.CONFIRM or not self._models.editable():
+      if result != DialogResult.CONFIRM or not self._connected_editable():
         return
       gap = options.index(dialog.selection)
 
       def save(answer):
-        if answer == DialogResult.CONFIRM and self._models.editable():
+        if answer == DialogResult.CONFIRM and self._connected_editable():
           ui_state.params.put("HyundaiCommunityGap", gap, block=True)
           self._community_gap = self._read_gap()
 

@@ -170,15 +170,23 @@ class DisplayFade:
     return self.level
 
 
+def harness_connected(sm) -> bool:
+  from openpilot.cereal import log
+  pandas = sm["pandaStates"]
+  return len(pandas) > 0 and pandas[0].harnessStatus in (log.PandaState.HarnessStatus.normal, log.PandaState.HarnessStatus.flipped)
+
+
 def model_offroad(sm, now: float) -> bool:
   from openpilot.cereal import log
   # A stale false ignition flag alone is insufficient, including while the UI stalls.
   for key, age in (("deviceState", 2.), ("pandaStates", 1.)):
     if not sm.alive[key] or not sm.valid[key] or not 0 <= now - sm.recv_time[key] <= age:
       return False
+  # A standalone device has no carState stream. If present, motion still vetoes model work.
+  if sm.alive.get("carState") and sm.valid["carState"] and sm["carState"].vEgo != 0:
+    return False
   pandas = sm["pandaStates"]
   return (not sm["deviceState"].started and len(pandas) > 0
-          and pandas[0].harnessStatus != log.PandaState.HarnessStatus.notConnected
           and all(p.pandaType != log.PandaState.PandaType.unknown and not p.ignitionLine and not p.ignitionCan for p in pandas))
 
 

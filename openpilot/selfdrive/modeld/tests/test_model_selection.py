@@ -233,6 +233,36 @@ def test_rebuild_and_clear_unused(setup):
   assert artifact(STOCK).read_bytes() == b"stock"
 
 
+def test_standalone_compile_stops_when_ignition_returns(setup):
+  from openpilot.cereal import log
+  from openpilot.selfdrive.ui.custom import model_offroad
+
+  class Messages(dict):
+    alive = valid = {"deviceState": True, "pandaStates": True}
+    recv_time = {"deviceState": 10., "pandaStates": 10.}
+
+  panda = log.PandaState.new_message(pandaType="tres", harnessStatus="notConnected")
+  sm = Messages(deviceState=log.DeviceState.new_message(), pandaStates=[panda])
+  compiler = setup.compiler
+  compiler.allowed = lambda: model_offroad(sm, 10.)
+  compiler._run("Cheddar")
+  assert read_state(setup.params).active == "Cheddar"
+
+  def ignition_on(name, path, stream, check, progress):
+    path.write_bytes(b"incomplete")
+    panda.harnessStatus = "normal"
+    panda.ignitionLine = True
+    check()
+
+  setup.compile.side_effect = ignition_on
+  compiler._run("Smoked Cheddar")
+  state = read_state(setup.params)
+  assert state.reason == "offroad" and state.active == "Cheddar"
+  assert not artifact("Smoked Cheddar").exists()
+  compiler.start(STOCK)
+  assert compiler.worker is None
+
+
 def test_worker_cancel_duplicate_and_ignition(setup):
   c = setup.compiler
   c.allowed = lambda: False
