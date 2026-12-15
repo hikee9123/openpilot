@@ -266,6 +266,10 @@ class Car:
 
     initialized = (not any(e.name == EventName.selfdriveInitializing for e in self.sm['onroadEvents']) and
                    self.sm.seen['onroadEvents'])
+    # selfdrived can time out before controlsd publishes. Wait for a fresh, valid
+    # command before initializing the car interface and signaling ControlsReady.
+    if not self.initialized_prev:
+      initialized = initialized and self.sm.updated['carControl'] and self.sm.valid['carControl']
     if not self.CP.passive and initialized:
       self.controls_update(CS, self.sm['carControl'])
 

@@ -165,7 +165,7 @@ class Controls:
 
     CC.cruiseControl.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
     CC.cruiseControl.cancel = CS.cruiseState.enabled and (not CC.enabled or not self.CP.pcmCruise)
-    CC.cruiseControl.resume = stock_resume(CC.enabled, CS, long_plan)
+    CC.cruiseControl.resume = stock_resume(CC.enabled, CS, self.sm['longitudinalPlan'])
     if (self.community_cfg and self.sm.all_checks(['pandaStates']) and panda_ready(self.community_cfg, self.sm['pandaStates'])
         and CC.enabled and self.sm['selfdriveState'].state == State.enabled and not self.CP.openpilotLongitudinalControl
         and not CC.cruiseControl.cancel and not CC.cruiseControl.resume):
