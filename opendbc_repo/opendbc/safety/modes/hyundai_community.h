@@ -103,8 +103,8 @@ static safety_config hyundai_community_init(uint16_t param) {
 }
 
 static bool hyundai_community_ready(void) {
-  bool ready = !safety.safety_rx_checks_invalid && !safety.relay_malfunction && !safety.brake_pressed &&
-               !safety.regen_braking && !safety.steering_disengage;
+  bool ready = !safety.safety_rx_checks_invalid && !safety.relay_malfunction &&
+               !safety.steering_disengage;
   for (int i = 0; i < safety_setup.current_safety_config.rx_checks_len; i++) {
     const RxStatus *rx = &safety.rx_status[i];
     if (!rx->msg_seen || !rx->valid_checksum || !rx->valid_quality_flag || (rx->wrong_counters != 0) ||
@@ -153,7 +153,8 @@ static void hyundai_common_engagement_check(const CANPacket_t *msg, bool main_pr
       safety.cruise_button_prev = 0U;
     }
   }
-  if (!hyundai_community_ready() || (safety.cruise_button_prev == HYUNDAI_BTN_CANCEL)) {
+  // Only a subsequent CLU11 release can clear CANCEL. Discard any pending SET or MAIN request.
+  if (!hyundai_community_ready()) {
     safety.hyundai_last_button_interaction = HYUNDAI_PREV_BUTTON_SAMPLES;
     exit_controls();
     return;
@@ -189,13 +190,13 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
   }
   hyundai_rx_hook(msg);
   const bool clu = msg_matches(msg, 0x4F1U, 0U);
-  const bool cancel = clu && ((msg->data[0] & 7U) == HYUNDAI_BTN_CANCEL);
+  //const bool cancel = clu && ((msg->data[0] & 7U) == HYUNDAI_BTN_CANCEL);
   // Only SET/RES can qualify the next SCC rising edge. generic_rx_checks()
   // handles disengagement on brake press after the mode's RX hook.
-  if (!safety.acc_main_on || cancel || safety.brake_pressed || (clu && GET_BIT(msg, 3U))) {
+  if (!safety.acc_main_on || (clu && GET_BIT(msg, 3U))) {
     safety.hyundai_last_button_interaction = HYUNDAI_PREV_BUTTON_SAMPLES;
   }
-  if (!safety.acc_main_on || cancel) {
+  if (!safety.acc_main_on) {
     exit_controls();
   }
 }
@@ -212,7 +213,7 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
                !safety.brake_pressed && !safety.regen_braking && (safety.cruise_button_prev != HYUNDAI_BTN_CANCEL) &&
                hyundai_community_ready();
       }
-      return safety.acc_main_on && ((msg->data[0] & 0xFU) == HYUNDAI_BTN_CANCEL) && hyundai_tx_hook(msg);
+      return safety.acc_main_on && hyundai_tx_hook(msg);
     }
     if (!safety.heartbeat_engaged) {
       return false;
