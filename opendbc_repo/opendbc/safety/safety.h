@@ -17,6 +17,7 @@
 #include "opendbc/safety/modes/gm.h"
 #include "opendbc/safety/modes/ford.h"
 #include "opendbc/safety/modes/hyundai.h"
+#include "opendbc/safety/modes/hyundai_community.h"
 #include "opendbc/safety/modes/chrysler.h"
 #include "opendbc/safety/modes/chrysler_cusw.h"
 #include "opendbc/safety/modes/rivian.h"
@@ -187,6 +188,9 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
 }
 
 static bool rx_hook_copy(const CANPacket_t *msg) {
+  if (safety_setup.current_safety_mode == SAFETY_HYUNDAI_COMMUNITY) {
+    hyundai_community_expire_main();
+  }
   bool valid = rx_msg_safety_check(msg, &safety_setup.current_safety_config, safety_setup.current_hooks);
   bool whitelisted = get_addr_check_index(msg, safety_setup.current_safety_config.rx_checks, safety_setup.current_safety_config.rx_checks_len) != -1;
   if (valid && whitelisted) {
@@ -288,6 +292,9 @@ static void tick_copy(void) {
   }
 
   safety.safety_rx_checks_invalid = rx_checks_invalid;
+  if (safety_setup.current_safety_mode == SAFETY_HYUNDAI_COMMUNITY) {
+    hyundai_community_expire_main();
+  }
 }
 
 static void heartbeat_check_copy(void) {
@@ -342,6 +349,7 @@ static const safety_hook_config safety_hook_registry[] = {
   {SAFETY_GM, &gm_hooks},
   {SAFETY_HONDA_BOSCH, &honda_bosch_hooks},
   {SAFETY_HYUNDAI, &hyundai_hooks},
+  {SAFETY_HYUNDAI_COMMUNITY, &hyundai_community_hooks},
   {SAFETY_CHRYSLER, &chrysler_hooks},
   {SAFETY_SUBARU, &subaru_hooks},
   {SAFETY_VOLKSWAGEN_MQB, &volkswagen_mqb_hooks},
@@ -419,6 +427,9 @@ bool safety_tx_hook(CANPacket_t *msg) {
 }
 
 int safety_fwd_hook(int bus_num, int addr) {
+  if (safety_setup.current_safety_mode == SAFETY_HYUNDAI_COMMUNITY) {
+    safety_ts = microsecond_timer_get();
+  }
   current_copy = &safety_b;
   int destination_bus_b = fwd_hook_copy(bus_num, addr);
   current_copy = &safety_a;
