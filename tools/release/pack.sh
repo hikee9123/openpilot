@@ -26,6 +26,7 @@ trap 'rm -rf "$SRC"' EXIT
 tar -h -C "$ROOT" -cf - --exclude=__pycache__ --exclude='*.so' --exclude=openpilot/cereal/gen \
   --exclude=openpilot/selfdrive/assets/training --exclude=openpilot/selfdrive/modeld/models \
   --exclude=openpilot/common/hardware/comma/updater \
+  --exclude=openpilot/common/hardware/comma/agnos20/updater \
   openpilot opendbc_repo/opendbc | tar -C "$SRC" -xf -
 cd "$SRC"
 export PYTHONPATH="$SRC:$SRC/opendbc_repo"

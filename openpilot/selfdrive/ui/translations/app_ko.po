@@ -540,6 +540,30 @@ msgstr "SSH 키"
 msgid "Scanning Wi-Fi networks..."
 msgstr "Wi‑Fi 네트워크 검색 중..."
 
+#: openpilot/system/ui/widgets/network.py
+msgid "Scan again"
+msgstr "다시 검색"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "No Wi-Fi networks found"
+msgstr "주변에 Wi-Fi 네트워크가 없습니다"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Wi-Fi service unavailable"
+msgstr "Wi-Fi 서비스에 연결할 수 없습니다"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Wi-Fi service did not respond"
+msgstr "Wi-Fi 서비스가 응답하지 않습니다"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "Wi-Fi adapter not detected"
+msgstr "Wi-Fi 장치가 감지되지 않습니다"
+
+#: openpilot/system/ui/widgets/network.py
+msgid "AGNOS 20.8 requires a system update"
+msgstr "AGNOS 20.8은 시스템 업데이트가 필요합니다"
+
 #: openpilot/system/ui/widgets/option_dialog.py
 msgid "Select"
 msgstr "선택"

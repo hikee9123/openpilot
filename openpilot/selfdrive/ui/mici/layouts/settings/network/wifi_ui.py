@@ -9,7 +9,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigButton, LABEL_COLOR
 from openpilot.system.ui.lib.application import gui_app, MousePos, FontWeight
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.scroller import NavScroller
-from openpilot.system.ui.lib.wifi_manager import WifiManager, Network, SecurityType, normalize_ssid
+from openpilot.system.ui.lib.wifi_manager import WifiManager, Network, ScanStatus, SecurityType, normalize_ssid
 
 
 class LoadingAnimation(Widget):
@@ -260,13 +260,33 @@ class ForgetButton(Widget):
 
 
 class ScanningButton(BigButton):
-  def __init__(self):
+  MESSAGES = {
+    ScanStatus.EMPTY: "no networks",
+    ScanStatus.UNAVAILABLE: "service offline",
+    ScanStatus.TIMEOUT: "no response",
+    ScanStatus.NO_DEVICE: "no Wi-Fi adapter",
+    ScanStatus.LEGACY: "update AGNOS",
+  }
+
+  def __init__(self, wifi_manager: WifiManager):
     super().__init__("", "searching for networks")
+    self._wifi_manager = wifi_manager
+    self.set_click_callback(wifi_manager.rescan)
     self.set_enabled(False)
     self._loading_animation = LoadingAnimation()
 
+  def _update_state(self):
+    super()._update_state()
+    message = self.MESSAGES.get(self._wifi_manager.scan_status)
+    if self.value != (message or "searching for networks"):
+      self.set_enabled(bool(message))
+      self.set_text("scan again" if message else "")
+      self.set_value(message or "searching for networks")
+
   def _draw_content(self, btn_y: float):
     super()._draw_content(btn_y)
+    if self.enabled:
+      return
     anim = self._loading_animation
     x = self._rect.x + self._rect.width - anim.rect.width - 40
     y = btn_y + self._rect.height - anim.rect.height - 30
@@ -278,7 +298,7 @@ class WifiUIMici(NavScroller):
   def __init__(self, wifi_manager: WifiManager):
     super().__init__()
 
-    self._scanning_btn = ScanningButton()
+    self._scanning_btn = ScanningButton(wifi_manager)
 
     self._wifi_manager = wifi_manager
     self._networks: dict[str, Network] = {}

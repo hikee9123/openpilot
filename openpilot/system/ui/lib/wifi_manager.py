@@ -1,5 +1,6 @@
 import json
 import socket
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum
@@ -12,6 +13,12 @@ except (ImportError, OSError):
   Params = None
 
 SOCKET = Path("/run/networkd/socket")  # networkd is in AGNOS
+AGNOS = Path("/AGNOS")
+VERSION = Path("/VERSION")
+WLAN = Path("/sys/class/net/wlan0")
+WPA_CTRL = Path("/run/wpa_supplicant/wlan0")
+RETRY_INTERVAL = 2.0
+SCAN_TIMEOUT = 12.0
 
 # what networkd sends
 NO_STATE = {"ssid": None, "connected": False, "ip": "", "metered": 0, "networks": [], "saved": [], "wrong_password": None,
@@ -20,6 +27,16 @@ NO_STATE = {"ssid": None, "connected": False, "ip": "", "metered": 0, "networks"
 
 def normalize_ssid(ssid: str) -> str:
   return ssid.replace("’", "'")  # for iPhone hotspots
+
+
+class ScanStatus(IntEnum):
+  SCANNING = 0
+  READY = 1
+  EMPTY = 2
+  UNAVAILABLE = 3
+  TIMEOUT = 4
+  NO_DEVICE = 5
+  LEGACY = 6
 
 
 class SecurityType(IntEnum):
@@ -83,6 +100,10 @@ class WifiManager:
 
     self._sock: socket.socket | None = None
     self._sent = 0
+    self._next_connect = 0.0
+    self._reply_deadline: float | None = None
+    self._next_diagnosis = time.monotonic() + SCAN_TIMEOUT
+    self.scan_status = ScanStatus.SCANNING
     self._state: dict[str, Any] = NO_STATE  # what the user just picked is in here at once
     self._networks: list[Network] = []  # an unsorted list of available Networks. a Network can be comprised of multiple APs
     self._forgetting: list[str] = []
@@ -164,19 +185,49 @@ class WifiManager:
     self._send(*request)
     if self._sock is None:  # networkd hangs up when nobody reads for minutes, like under the big screen's keyboard
       self._connect()
-      self._send(*request)
+      if request[0] != "active":  # 새 연결은 이미 현재 검색 상태를 보냈다.
+        self._send(*request)
 
   def _send(self, *request):
-    self._sent += 1
     try:
       if self._sock is not None:
         self._sock.send(json.dumps(request).encode())
+        self._sent += 1
+        self._reply_deadline = time.monotonic() + SCAN_TIMEOUT
     except OSError:
       self._disconnect()
 
   def set_active(self, active: bool):
     self._active = active
+    if active:
+      self.scan_status = ScanStatus.SCANNING
+      self._next_diagnosis = time.monotonic() + SCAN_TIMEOUT
     self._request("active", active, **({} if active else {"wrong_password": None}))  # no dialog when it's opened hours later
+
+  def rescan(self):
+    # 새 구독으로 목록을 다시 요청한다. 저장된 네트워크나 실제 무선 연결은 건드리지 않는다.
+    if self._active:
+      self._disconnect()
+      self.set_active(True)
+
+  def _diagnose(self, now: float) -> ScanStatus:
+    if AGNOS.exists():
+      try:
+        if VERSION.read_text().strip() == "20.8":
+          return ScanStatus.LEGACY
+      except OSError:
+        pass
+      if not WLAN.exists():
+        return ScanStatus.NO_DEVICE
+      if not WPA_CTRL.exists():
+        return ScanStatus.UNAVAILABLE
+    if self._sock is None:
+      return ScanStatus.UNAVAILABLE
+    if self._reply_deadline is not None:
+      if now >= self._reply_deadline or self.scan_status == ScanStatus.TIMEOUT:
+        return ScanStatus.TIMEOUT
+      return ScanStatus.SCANNING
+    return ScanStatus.EMPTY
 
   def set_ipv4_forward(self, enabled: bool):
     self._ipv4_forward = enabled
@@ -203,6 +254,7 @@ class WifiManager:
   # *** networkd's state ***
 
   def _connect(self):
+    self._next_connect = time.monotonic() + RETRY_INTERVAL
     if not SOCKET.exists():  # like on a PC
       return
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET | socket.SOCK_NONBLOCK)
@@ -215,13 +267,16 @@ class WifiManager:
     self._send("active", self._active)
 
   def _disconnect(self):
+    self._reply_deadline = None
+    self._next_connect = time.monotonic() + RETRY_INTERVAL
     if self._sock is not None:
       self._sock.close()
       self._sock = None
 
   def process_callbacks(self):
     # Call from UI thread to follow networkd and run any pending callbacks
-    if self._sock is None:
+    now = time.monotonic()
+    if self._sock is None and now >= self._next_connect:
       self._connect()
     latest = None
     try:
@@ -233,12 +288,24 @@ class WifiManager:
           latest = state
     except BlockingIOError:
       pass
-    except OSError:
+    except (OSError, ValueError, TypeError):
       self._disconnect()
-    if latest is not None:
+    if latest is not None and self._sock is not None:
+      self._reply_deadline = None
       self._update(latest)
-    elif self._sock is None and (self.wifi_state != WifiState() or self._forgetting):
-      self._update({**self._state, "ssid": None, "connected": False, "ip": "", "hotspot": False})
+    # networkd는 상태가 같으면 다시 보내지 않는다. 응답을 기다리는 요청만 시간 제한을 둔다.
+    if self._reply_deadline is not None and now >= self._reply_deadline:
+      self.scan_status = self._diagnose(now)
+      self._next_diagnosis = now + RETRY_INTERVAL
+      self._disconnect()
+    if self._sock is None and (self._networks or self.wifi_state != WifiState() or self._forgetting):
+      self._update({**self._state, "ssid": None, "connected": False, "ip": "", "hotspot": False, "networks": []})
+
+    if self._networks:
+      self.scan_status = ScanStatus.READY
+    elif self._active and (now >= self._next_diagnosis or self.scan_status == ScanStatus.READY):
+      self.scan_status = self._diagnose(now)
+      self._next_diagnosis = now + RETRY_INTERVAL
 
   def _update(self, state: dict[str, Any]):
     prev, prev_wrong = self.wifi_state, self._state["wrong_password"]

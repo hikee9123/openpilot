@@ -6,7 +6,7 @@ import raylib_nb as rl
 from openpilot.system.ui.lib.application import gui_app, TextAlignment
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
-from openpilot.system.ui.lib.wifi_manager import WifiManager, SecurityType, Network, MeteredType, normalize_ssid
+from openpilot.system.ui.lib.wifi_manager import WifiManager, SecurityType, Network, MeteredType, ScanStatus, normalize_ssid
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import ButtonStyle, Button
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
@@ -272,6 +272,7 @@ class WifiManagerUI(Widget):
     self._password_retry: bool = False  # for NEEDS_AUTH
     self.btn_width: int = 200
     self.scroll_panel = GuiScrollPanel()
+    self._retry = Button(lambda: tr("Scan again"), wifi_manager.rescan, button_style=ButtonStyle.PRIMARY, font_size=50)
     self.keyboard = Keyboard(max_text_size=MAX_PASSWORD_LENGTH, min_text_size=MIN_PASSWORD_LENGTH, show_password_toggle=True)
     self._load_icons()
 
@@ -303,7 +304,20 @@ class WifiManagerUI(Widget):
 
   def _render(self, rect: rl.Rectangle):
     if not self._networks:
-      gui_label(rect, tr("Scanning Wi-Fi networks..."), 72, alignment=TextAlignment.CENTER)
+      status = self._wifi_manager.scan_status
+      if status in (ScanStatus.SCANNING, ScanStatus.READY):
+        gui_label(rect, tr("Scanning Wi-Fi networks..."), 72, alignment=TextAlignment.CENTER)
+        return
+      message = {
+        ScanStatus.EMPTY: tr("No Wi-Fi networks found"),
+        ScanStatus.UNAVAILABLE: tr("Wi-Fi service unavailable"),
+        ScanStatus.TIMEOUT: tr("Wi-Fi service did not respond"),
+        ScanStatus.NO_DEVICE: tr("Wi-Fi adapter not detected"),
+        ScanStatus.LEGACY: tr("AGNOS 20.8 requires a system update"),
+      }[status]
+      center = rect.y + rect.height / 2
+      gui_label(rl.Rectangle(rect.x, center - 145, rect.width, 100), message, 55, alignment=TextAlignment.CENTER)
+      self._retry.render(rl.Rectangle(rect.x + (rect.width - 460) / 2, center + 10, 460, 130))
       return
 
     if self.state == UIState.NEEDS_AUTH and self._state_network:

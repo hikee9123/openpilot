@@ -106,6 +106,14 @@ class HardwareComma(HardwareBase):
     return get_device_type()
 
   def reboot(self, reason=None):
+    # AGNOS 21에서 초기화를 중단하면 다음 부팅에 Wi-Fi가 사라질 수 있다.
+    # agnos-builder #806의 대기 조건을 앱 재부팅에도 적용한다. 부팅 후 15초가 지나면 바로 진행한다.
+    try:
+      if self.get_os_version() == "21":
+        while time.monotonic() < 15 and not Path("/sys/class/net/wlan0").exists():
+          time.sleep(0.1)
+    except OSError:
+      pass
     subprocess.check_output(["sudo", "reboot"])
 
   def uninstall(self):

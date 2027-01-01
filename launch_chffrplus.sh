@@ -13,14 +13,17 @@ function agnos_init {
   sudo abctl --set_success
 
   # Check if AGNOS update is required
-  if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
+  local current_version updater
+  current_version="$(< /VERSION)"
+  if [ "$current_version" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
     MANIFEST="$DIR/openpilot/system/hardware/comma/agnos.json"
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
+    updater="$(agnos_updater_path "$DIR/openpilot/common/hardware/comma" "$current_version")"
     while true; do
-      "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+      "$updater" "$AGNOS_PY" "$MANIFEST"
     done
   fi
 }
