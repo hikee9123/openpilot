@@ -32,8 +32,20 @@ static void divergent_transform(CANPacket_t *msg, int destination_bus) {
 }
 
 int main(void) {
-  assert(set_safety_hooks(24U, 0U) == -1);
-  assert(safety_setup.current_safety_mode == SAFETY_SILENT);
+  const uint16_t params[] = {0U, 1U, 2U, 8U, 10U};
+  for (unsigned int i = 0U; i < sizeof(params) / sizeof(params[0]); i++) {
+    assert(set_safety_hooks(24U, params[i]) == 0);
+    assert(safety_a.setup.current_safety_mode == SAFETY_HYUNDAI_COMMUNITY);
+    assert(safety_b.setup.current_safety_mode == SAFETY_HYUNDAI_COMMUNITY);
+    assert(safety_a.setup.current_safety_param == params[i]);
+    assert(safety_b.setup.current_safety_param == params[i]);
+    assert(safety_a.setup.current_hooks == &hyundai_community_hooks);
+    assert(safety_b.setup.current_hooks == &hyundai_community_hooks);
+    assert(safety_a.setup.hyundai_ev_gas_signal == ((params[i] & 1U) != 0U));
+    assert(safety_a.setup.hyundai_hybrid_gas_signal == ((params[i] & 3U) == 2U));
+    assert(safety_a.setup.hyundai_camera_scc == ((params[i] & 8U) != 0U));
+  }
+  assert(set_safety_hooks(65535U, 0U) == -1);
   assert(set_safety_hooks(24U, 2U) == 0);
   assert(safety_setup.current_hooks == &hyundai_community_hooks);
   CANPacket_t cancel = {.addr = 0x4F1U, .data_len_code = 4U, .data = {4U, 0U, 0U, 0x10U}};
