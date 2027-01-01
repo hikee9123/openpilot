@@ -127,6 +127,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state._cencel_button = False
     state.acc_active = False
     state.menu_debug = 0
+    state.speed_candidate_kph = 85
     now = time.monotonic_ns()
     signals = {"UNIT": 0, "PRESSURE_FL": 38, "PRESSURE_FR": 37, "PRESSURE_RL": 255, "PRESSURE_RR": 0}
     cp = SimpleNamespace(vl={"TPMS11": signals}, ts_nanos={"TPMS11": dict.fromkeys(signals, now)})
@@ -138,6 +139,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       self.assertEqual(decoded.carSCustom.leadDistance, 25.0)
       self.assertEqual(decoded.carSCustom.gapSet, 2)
       self.assertEqual(decoded.carSCustom.touched, 1)
+      self.assertEqual(decoded.carSCustom.speedCandidateKph, 85)
       self.assertEqual((decoded.carSCustom.tpms.fl, decoded.carSCustom.tpms.fr,
                         decoded.carSCustom.tpms.rl, decoded.carSCustom.tpms.rr), (38., 37., 0., 0.))
       self.assertEqual(decoded.deprecated.engineRpm, 0.0)
@@ -152,6 +154,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state._cencel_button = False
     state.acc_active = False
     state.menu_debug = 1
+    state.speed_candidate_kph = 0
     state.control_mode = state.controlsAllowed = 0
     state.steeringAngle = 0.0
     state.mainMode_ACC = False

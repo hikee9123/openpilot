@@ -54,6 +54,15 @@ class TestCustomSettings(unittest.TestCase):
     data.supportedCars = []
     self.assertEqual(vehicle_info_lines(state, settings), [])
 
+  def test_speed_candidate_is_opt_in_and_marked_as_preview(self):
+    state = SimpleNamespace(carSCustom=SimpleNamespace(supportedCars=["IG"], speedCandidateKph=85))
+    settings = parse_custom_settings(None)
+    self.assertEqual(vehicle_info_lines(state, settings), [])
+    settings["ShowSpeedCandidate"] = 1
+    self.assertEqual(vehicle_info_lines(state, settings), ["Speed candidate (preview) 85 km/h"])
+    state.carSCustom.speedCandidateKph = 0
+    self.assertEqual(vehicle_info_lines(state, settings), [])
+
 
 if __name__ == "__main__":
   unittest.main()

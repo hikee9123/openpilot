@@ -11,6 +11,7 @@ from openpilot.cereal import log
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import CAR, Buttons
 from opendbc.car.hyundai.custom.tpms import tpms_values
+from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
 from opendbc.custom.params_json import read_json_file
 from openpilot.common.params import Params
 
@@ -69,6 +70,8 @@ class CarStateCustom:
     self.lead_distance = 0.0
     self.gapSet = 0
     self._gas_pressed_prev = False
+    self.speed_candidate = SpeedCandidate()
+    self.speed_candidate_kph = 0
     self._cencel_button = True
 
     # 차량/주행 상태
@@ -535,6 +538,7 @@ class CarStateCustom:
     carSCustom.breakPos = float(self.brakePos)
     carSCustom.leadDistance = float(self.lead_distance)
     carSCustom.gapSet = int(self.gapSet)
+    carSCustom.speedCandidateKph = self.speed_candidate_kph
     carSCustom.electGearStep = self._vl(cp, "ELECT_GEAR", "Elect_Gear_Step", 0)
 
     # 단위가 확인되기 전에는 원시값으로 전달하며 0은 표시 불가를 뜻한다.
@@ -594,6 +598,11 @@ class CarStateCustom:
 
     # 기타 값 갱신
     self._update_vehicle_general_states(ret, cp, cp_cam)
+
+    # 후보는 표시 전용이며 기존 크루즈 목표와 버튼 제어를 변경하지 않는다.
+    self.speed_candidate_kph = self.speed_candidate.update(
+      ret.gasPressed, ret.brakePressed, ret.regenBraking, cp, cp_cruise, time.monotonic_ns(),
+      blocked=self._current_cruise_button() != Buttons.NONE or bool(self.clu_Main))
 
 
 

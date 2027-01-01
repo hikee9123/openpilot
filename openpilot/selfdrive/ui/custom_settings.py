@@ -8,7 +8,7 @@ DEFAULTS = {
   "ParamAutoEngage": 30, "ParamAutoLaneChange": 0,
   "ParamBrightness": 0, "ParamAutoScreenOff": 0,
   "ShowCarTracking": 0, "ShowDebugMessage": 0, "ShowSystemInfo": 0,
-  "tpms": 0, "ShowLeadDistance": 0, "ShowCruiseGap": 0, "ShowVehicleDiagnostics": 0,
+  "tpms": 0, "ShowLeadDistance": 0, "ShowCruiseGap": 0, "ShowVehicleDiagnostics": 0, "ShowSpeedCandidate": 0,
 }
 
 RANGES = {
@@ -17,6 +17,7 @@ RANGES = {
   "ParamBrightness": (-20, 5), "ParamAutoScreenOff": (0, 120),
   "ShowCarTracking": (0, 1), "ShowDebugMessage": (0, 1), "ShowSystemInfo": (0, 1),
   "tpms": (0, 1), "ShowLeadDistance": (0, 1), "ShowCruiseGap": (0, 1), "ShowVehicleDiagnostics": (0, 1),
+  "ShowSpeedCandidate": (0, 1),
 }
 
 
@@ -84,6 +85,8 @@ def vehicle_info_lines(car_state, settings, translate=lambda text: text):
     return f"{value:.0f}{unit}" if math.isfinite(value) and value > 0 else "--"
 
   lines = []
+  if settings["ShowSpeedCandidate"] and data.speedCandidateKph > 0:
+    lines.append(f"{translate('Speed candidate (preview)')} {data.speedCandidateKph} km/h")
   if settings["tpms"]:
     p = data.tpms
     lines.append(f"{translate('TPMS raw')} FL {measured(p.fl, '')}  FR {measured(p.fr, '')}")

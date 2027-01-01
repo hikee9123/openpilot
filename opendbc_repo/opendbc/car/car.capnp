@@ -242,6 +242,7 @@ struct CarState {
     leadDistance @7 :Float32;
     gapSet @8 :Int16;
     touched @9 :Int16;
+    speedCandidateKph @10 :Int16; # 0이면 표시할 후보 없음
 
     struct Tpms {
       unit @0 :Int16;
