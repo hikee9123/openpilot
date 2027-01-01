@@ -395,7 +395,7 @@ static bool hyundai_community_fwd_hook(int bus_num, int addr) {
     return false;
   }
 
-  // Forward the camera's LFAHDA_MFC without altering its payload.
+  // 카메라의 LFAHDA_MFC 데이터를 변경하지 않고 전달한다.
   if ((bus_num == 2) && (addr == 0x485)) {
     return false;
   }
