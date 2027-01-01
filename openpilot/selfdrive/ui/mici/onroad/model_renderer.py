@@ -126,7 +126,8 @@ class ModelRenderer(BaseModelRenderer):
     model = sm['modelV2']
     radar_state = sm['radarState'] if sm.valid['radarState'] else None
     lead_one = radar_state.leadOne if radar_state else None
-    render_lead_indicator = ui_state.has_longitudinal_control and radar_state is not None
+    custom_lead = ui_state.custom_settings["ShowCarTracking"] and sm.all_checks(["radarState"])
+    render_lead_indicator = (ui_state.has_longitudinal_control or custom_lead) and radar_state is not None
 
     # Update model data when needed
     model_updated = sm.updated['modelV2']

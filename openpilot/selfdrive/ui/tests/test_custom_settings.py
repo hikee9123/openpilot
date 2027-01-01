@@ -1,0 +1,59 @@
+import json
+import unittest
+from types import SimpleNamespace
+
+from openpilot.selfdrive.ui.custom_settings import custom_setting_editable, parse_custom_settings, update_custom_setting, vehicle_info_lines
+
+
+class FakeParams:
+  def __init__(self, value=None):
+    self.value = value
+
+  def get(self, key):
+    assert key == "CustomParam"
+    return self.value
+
+  def put(self, key, value, block=False):
+    assert key == "CustomParam" and block
+    self.value = value
+
+
+class TestCustomSettings(unittest.TestCase):
+  def test_settings_locked_while_onroad_and_gap_locked_when_off(self):
+    settings = parse_custom_settings(None)
+    self.assertFalse(custom_setting_editable("ParamCruiseGap", False, False, settings))
+    self.assertTrue(custom_setting_editable("ParamCruiseMode", False, False, settings))
+    settings["ParamCruiseMode"] = 1
+    self.assertTrue(custom_setting_editable("ParamCruiseGap", False, False, settings))
+    self.assertFalse(custom_setting_editable("ParamCruiseMode", True, True, settings))
+    self.assertFalse(custom_setting_editable("ParamCruiseMode", False, True, settings))
+
+  def test_safe_defaults_and_bad_input(self):
+    for raw in (None, b'{bad', b'[]', '{"ParamCruiseMode": null}'):
+      result = parse_custom_settings(raw)
+      self.assertEqual(result["ParamCruiseMode"], 0)
+      self.assertEqual(result["ParamAutoEngage"], 30)
+      self.assertEqual(result["ParamAutoLaneChange"], 0)
+
+  def test_write_preserves_other_keys_and_clamps(self):
+    params = FakeParams('{"other": 7, "ParamCruiseMode": 1}')
+    result = update_custom_setting(params, "ParamCruiseGap", 999)
+    self.assertEqual(result["ParamCruiseGap"], 4)
+    self.assertEqual(result["ParamCruiseMode"], 1)
+    self.assertEqual(json.loads(params.value)["other"], 7)
+    with self.assertRaises(KeyError):
+      update_custom_setting(params, "unexpected", 1)
+
+  def test_vehicle_information_and_missing_values(self):
+    tires = SimpleNamespace(fl=35., fr=34., rl=0., rr=float("nan"))
+    data = SimpleNamespace(supportedCars=["IG"], tpms=tires, leadDistance=22., gapSet=3, breakPos=0.)
+    state = SimpleNamespace(carSCustom=data)
+    settings = parse_custom_settings('{"tpms":1,"ShowLeadDistance":1,"ShowCruiseGap":1,"ShowVehicleDiagnostics":1}')
+    self.assertEqual(vehicle_info_lines(state, settings), ["TPMS 35 / 34 / -- / -- psi", "Lead distance 22 m",
+                                                           "Cruise gap 3", "Brake input 0"])
+    data.supportedCars = []
+    self.assertEqual(vehicle_info_lines(state, settings), [])
+
+
+if __name__ == "__main__":
+  unittest.main()

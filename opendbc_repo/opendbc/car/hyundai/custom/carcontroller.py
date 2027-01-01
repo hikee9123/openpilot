@@ -16,6 +16,9 @@ class CarControllerCustom:
 
   def create_button_messages(self, packer, can_sends, CC: car.CarControl, CS: car.CarState, frame: int):
     #custom
+    if not CC.enabled:
+      self.NC.reset()
+      return
     btn_signal = self.NC.update( CC, CS, frame )
     if btn_signal != None:
       can_sends.extend( [hyundaican.create_clu11( packer, self.resume_cnt, CS.clu11, btn_signal, self.CP)] * 2 )

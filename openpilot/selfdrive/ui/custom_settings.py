@@ -1,0 +1,98 @@
+import json
+import math
+
+
+# 주행 기능의 초기값은 비활성화한다. 밝기와 타임아웃은 기본 동작을 유지한다.
+DEFAULTS = {
+  "ParamCruiseMode": 0, "ParamCruiseGap": 0, "ParamCurveSpeedLimit": 70,
+  "ParamAutoEngage": 30, "ParamAutoLaneChange": 0,
+  "ParamBrightness": 0, "ParamAutoScreenOff": 0,
+  "ShowCarTracking": 0, "ShowDebugMessage": 0, "ShowSystemInfo": 0,
+  "tpms": 0, "ShowLeadDistance": 0, "ShowCruiseGap": 0, "ShowVehicleDiagnostics": 0,
+}
+
+RANGES = {
+  "ParamCruiseMode": (0, 15), "ParamCruiseGap": (0, 4), "ParamCurveSpeedLimit": (30, 100),
+  "ParamAutoEngage": (30, 100), "ParamAutoLaneChange": (0, 100),
+  "ParamBrightness": (-20, 5), "ParamAutoScreenOff": (0, 120),
+  "ShowCarTracking": (0, 1), "ShowDebugMessage": (0, 1), "ShowSystemInfo": (0, 1),
+  "tpms": (0, 1), "ShowLeadDistance": (0, 1), "ShowCruiseGap": (0, 1), "ShowVehicleDiagnostics": (0, 1),
+}
+
+
+def custom_setting_editable(key, started, ignition, settings):
+  return (not started and not ignition and
+          (key not in ("ParamCruiseGap", "ParamAutoEngage") or settings["ParamCruiseMode"] != 0))
+
+
+def parse_custom_settings(raw):
+  try:
+    values = json.loads(raw) if raw else {}
+  except (ValueError, TypeError, UnicodeDecodeError):
+    values = {}
+  if not isinstance(values, dict):
+    values = {}
+  result = dict(DEFAULTS)
+  for key, default in DEFAULTS.items():
+    try:
+      value = int(values.get(key, default))
+    except (TypeError, ValueError, OverflowError):
+      value = default
+    low, high = RANGES[key]
+    result[key] = max(low, min(high, value))
+  return result
+
+
+def update_custom_setting(params, key, value):
+  if key not in DEFAULTS:
+    raise KeyError(key)
+  raw = params.get("CustomParam")
+  try:
+    saved = json.loads(raw) if raw else {}
+  except (ValueError, TypeError, UnicodeDecodeError):
+    saved = {}
+  if not isinstance(saved, dict):
+    saved = {}
+  low, high = RANGES[key]
+  saved[key] = max(low, min(high, int(value)))
+  params.put("CustomParam", json.dumps(saved, ensure_ascii=False), block=True)
+  return parse_custom_settings(json.dumps(saved))
+
+
+def populate_custom_message(message, settings):
+  community = message.uICustom.community
+  community.cruiseMode = settings['ParamCruiseMode']
+  community.cruiseGap = settings['ParamCruiseGap']
+  community.curveSpeedLimit = settings['ParamCurveSpeedLimit']
+  community.autoEngage = settings['ParamAutoEngage']
+  community.autoLaneChange = settings['ParamAutoLaneChange']
+  ui = message.uICustom.userInterface
+  ui.showDebugMessage = settings['ShowDebugMessage']
+  ui.showCarTracking = settings['ShowCarTracking']
+  ui.tpms = settings['tpms']
+  ui.kegman = settings['ShowSystemInfo']
+  ui.brightness = settings['ParamBrightness']
+  ui.autoScreenOff = settings['ParamAutoScreenOff']
+
+
+def vehicle_info_lines(car_state, settings, translate=lambda text: text):
+  data = car_state.carSCustom
+  if len(data.supportedCars) == 0:
+    return []
+
+  def measured(value, unit):
+    return f"{value:.0f}{unit}" if math.isfinite(value) and value > 0 else "--"
+
+  lines = []
+  if settings["tpms"]:
+    p = data.tpms
+    lines.append("TPMS " + " / ".join(measured(v, "") for v in (p.fl, p.fr, p.rl, p.rr)) + " psi")
+  if settings["ShowLeadDistance"]:
+    lines.append(translate("Lead distance") + " " + measured(data.leadDistance, " m"))
+  if settings["ShowCruiseGap"]:
+    lines.append(translate("Cruise gap") + " " + (str(data.gapSet) if 1 <= data.gapSet <= 4 else "--"))
+  if settings["ShowVehicleDiagnostics"]:
+    lines.append(translate("Brake input") + " " + (f"{data.breakPos:.0f}" if math.isfinite(data.breakPos) else "--"))
+  if settings["ShowDebugMessage"]:
+    lines.extend(text for text in (data.alertTextMsg1, data.alertTextMsg2, data.alertTextMsg3) if text)
+  return lines

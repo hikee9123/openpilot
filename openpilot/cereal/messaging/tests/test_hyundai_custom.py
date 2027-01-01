@@ -1,17 +1,137 @@
+import json
 import unittest
+import time
 from collections import deque
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 from opendbc.car import structs
 from opendbc.car.hyundai.custom.carstate import CarStateCustom
+from opendbc.car.hyundai.custom.carcontroller import CarControllerCustom
+from opendbc.car.hyundai.custom.cruisebuttonctrl import CruiseButtonCtrl
 from opendbc.car.hyundai.values import Buttons
 from opendbc.custom.params_json import read_json_file
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
+from openpilot.selfdrive.ui.custom_settings import parse_custom_settings, populate_custom_message
 
 
 class TestHyundaiCustomCompatibility(unittest.TestCase):
+  def test_custom_buttons_require_enabled_controls(self):
+    controller = object.__new__(CarControllerCustom)
+    controller.NC = SimpleNamespace(reset=Mock(), update=Mock())
+    sends = []
+    controller.create_button_messages(None, sends, SimpleNamespace(enabled=False), None, 0)
+    controller.NC.reset.assert_called_once()
+    controller.NC.update.assert_not_called()
+    self.assertEqual(sends, [])
+
+  def test_cancel_and_brake_require_fresh_main_button(self):
+    state = object.__new__(CarStateCustom)
+    state._update_controls_allowed = Mock()
+    state.CP = SimpleNamespace(openpilotLongitudinalControl=False)
+    state.CS = SimpleNamespace(cruise_buttons=deque([Buttons.CANCEL]), main_buttons=deque([0]))
+    state.timer_init = 0
+    state.oldCruiseStateEnabled = True
+    state._prev_main_button = False
+    state._cancel_latched = False
+    ret = structs.CarState.new_message()
+    ret.gearShifter = "drive"
+    ret.cruiseState.available = True
+    ret.cruiseState.enabled = True
+    state.lfa_engage(ret)
+    self.assertFalse(ret.cruiseState.enabled)
+    state.CS.cruise_buttons.append(Buttons.NONE)
+    ret.cruiseState.enabled = True
+    state.lfa_engage(ret)
+    self.assertFalse(ret.cruiseState.enabled)
+    state.CS.main_buttons.append(1)
+    state.lfa_engage(ret)
+    self.assertTrue(ret.cruiseState.enabled)
+    ret.brakePressed = True
+    state.lfa_engage(ret)
+    self.assertFalse(ret.cruiseState.enabled)
+    ret.brakePressed = False
+    state.lfa_engage(ret)
+    self.assertFalse(ret.cruiseState.enabled)
+
+  def test_auto_lane_change_requires_engagement_and_no_brake(self):
+    state = object.__new__(CarStateCustom)
+    state.autoLaneChange = 30
+    ret = structs.CarState.new_message()
+    for allowed, enabled, brake in ((False, True, False), (True, False, False), (True, True, True)):
+      state.controlsAllowed = allowed
+      ret.cruiseState.enabled = enabled
+      ret.brakePressed = brake
+      state._auto_lane_change(ret)
+      self.assertFalse(ret.steeringPressed)
+
+  def test_unavailable_speed_plan_does_not_request_buttons(self):
+    controller = CruiseButtonCtrl(SimpleNamespace(openpilotLongitudinalControl=False))
+    controller.initialized = True
+    custom = SimpleNamespace(cruise_set_mode=1, acc_active=True, cruiseGap=1, gapSet=1,
+                             speed_plan_valid=False, speed_plan_kph=0.0)
+    state = SimpleNamespace(customCS=custom, cruise_buttons=deque([Buttons.NONE]),
+                            out=SimpleNamespace(brakePressed=False))
+    self.assertIsNone(controller.update(None, state, 0))
+
+  def test_auto_engage_does_not_repeat_each_frame(self):
+    controller = CruiseButtonCtrl(SimpleNamespace(openpilotLongitudinalControl=False))
+    controller.initialized = True
+    custom = SimpleNamespace(cruise_set_mode=1, acc_active=False, autoEngage=40, _cencel_button=False,
+                             cruiseGap=1, gapSet=1, clu_Vanz=60)
+    state = SimpleNamespace(customCS=custom, out=SimpleNamespace(brakePressed=False, gasPressed=True))
+    self.assertEqual(controller.update(None, state, 0), Buttons.SET_DECEL)
+    self.assertIsNone(controller.update(None, state, 1))
+    self.assertEqual(controller.wait_accsafety, controller.ACC_SAFETY_INIT_INACTIVE - 1)
+
+  def test_speed_plan_requires_valid_live_message(self):
+    state = object.__new__(CarStateCustom)
+    model = SimpleNamespace(meta=SimpleNamespace(laneChangeState=0), laneLineProbs=[],
+                            action=SimpleNamespace(desiredCurvature=0.0), position=None)
+    sm = MagicMock()
+    sm.updated = {"uICustom": False}
+    sm.valid = {"uICustom": False}
+    sm.__getitem__ = Mock(side_effect=lambda key: {"longitudinalPlan": SimpleNamespace(speeds=[20.0]), "modelV2": model}[key])
+    state.sm = sm
+    state.CP = SimpleNamespace(wheelbase=2.8)
+    state.clu_Vanz, state.curveSpeedLimit = 0.0, 70.0
+    sm.all_checks.return_value = False
+    state._update_from_submaster()
+    self.assertFalse(state.speed_plan_valid)
+    self.assertEqual(state.speed_plan_kph, 0.0)
+    sm.all_checks.return_value = True
+    state._update_from_submaster()
+    self.assertTrue(state.speed_plan_valid)
+    self.assertAlmostEqual(state.speed_plan_kph, 72.0)
+
+  def test_ui_message_updates_custom_vehicle_settings(self):
+    event = log.Event.new_message()
+    event.init("uICustom")
+    settings = parse_custom_settings('{"ParamCruiseMode":2,"ParamCruiseGap":3,"ParamAutoEngage":50,"ParamAutoLaneChange":30}')
+    populate_custom_message(event, settings)
+    model = SimpleNamespace(meta=SimpleNamespace(laneChangeState=0), laneLineProbs=[],
+                            action=SimpleNamespace(desiredCurvature=0.0), position=None)
+    sm = MagicMock()
+    sm.updated = {"uICustom": True}
+    sm.valid = {"uICustom": True}
+    sm.recv_time = {"uICustom": time.monotonic()}
+    sm.all_checks.return_value = False
+    sm.__getitem__.side_effect = lambda key: {"longitudinalPlan": SimpleNamespace(speeds=[]),
+                                              "modelV2": model, "uICustom": event.uICustom}[key]
+    state = object.__new__(CarStateCustom)
+    state.sm = sm
+    state.CP = SimpleNamespace(wheelbase=2.8)
+    state.clu_Vanz, state.curveSpeedLimit = 0.0, 70.0
+    state.cruise_set_mode, state.cruiseGap = 0, 0
+    state.autoEngage, state.autoLaneChange = 30, 0
+    state._update_from_submaster()
+    self.assertEqual((state.cruise_set_mode, state.cruiseGap, state.autoEngage, state.autoLaneChange), (2, 3, 50, 30))
+    sm.updated["uICustom"] = False
+    sm.recv_time["uICustom"] -= 4.0
+    state._update_from_submaster()
+    self.assertEqual((state.cruise_set_mode, state.autoEngage, state.autoLaneChange), (0, 30, 0))
+
   def test_custom_params_json(self):
     with patch("opendbc.custom.params_json.Params") as params:
       for value, expected in ((None, {}), (b'{"ParamAutoEngage":40}', {"ParamAutoEngage": 40}),
@@ -23,12 +143,17 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     self.assertIn("uICustom", SERVICE_LIST)
     event = log.Event.new_message()
     event.init("uICustom")
-    event.uICustom.community.cruiseMode = 2
-    event.uICustom.community.cruiseGap = 3
+    settings = parse_custom_settings(json.dumps({"ParamCruiseMode": 2, "ParamCruiseGap": 3, "ParamAutoEngage": 50,
+                                                 "ParamAutoLaneChange": 30, "ShowDebugMessage": 1, "ParamBrightness": -5}))
+    populate_custom_message(event, settings)
     with log.Event.from_bytes(event.to_bytes()) as decoded:
       self.assertEqual(decoded.which(), "uICustom")
       self.assertEqual(decoded.uICustom.community.cruiseMode, 2)
       self.assertEqual(decoded.uICustom.community.cruiseGap, 3)
+      self.assertEqual(decoded.uICustom.community.autoEngage, 50)
+      self.assertEqual(decoded.uICustom.community.autoLaneChange, 30)
+      self.assertEqual(decoded.uICustom.userInterface.showDebugMessage, 1)
+      self.assertEqual(decoded.uICustom.userInterface.brightness, -5)
 
   def test_custom_state_fields_and_button_deque(self):
     ret = structs.CarState.new_message()
@@ -52,6 +177,24 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       self.assertEqual(decoded.carSCustom.gapSet, 2)
       self.assertEqual(decoded.carSCustom.touched, 1)
       self.assertEqual(decoded.deprecated.engineRpm, 0.0)
+
+  def test_debug_text_is_attached_to_vehicle_message(self):
+    ret = structs.CarState.new_message()
+    state = object.__new__(CarStateCustom)
+    state.CS = SimpleNamespace(cruise_buttons=deque([Buttons.NONE]))
+    state.cars = ["IG HEV"]
+    state.brakePos = state.lead_distance = 0.0
+    state.gapSet = 0
+    state._cencel_button = False
+    state.acc_active = False
+    state.menu_debug = 1
+    state.control_mode = state.controlsAllowed = 0
+    state.steeringAngle = 0.0
+    state.mainMode_ACC = False
+    state._send_debug(ret, SimpleNamespace(vl={}))
+    self.assertTrue(ret.carSCustom.alertTextMsg1)
+    self.assertTrue(ret.carSCustom.alertTextMsg2)
+    self.assertTrue(ret.carSCustom.alertTextMsg3)
 
   def test_current_gas_input_is_used(self):
     ret = structs.CarState.new_message()

@@ -1,0 +1,113 @@
+import raylib_nb as rl
+
+from openpilot.selfdrive.ui.custom_settings import DEFAULTS, RANGES, custom_setting_editable, update_custom_setting
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment
+from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets.button import Button, ButtonStyle
+from openpilot.system.ui.widgets.label import gui_label
+from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem
+from openpilot.system.ui.widgets.scroller_tici import Scroller
+
+
+class CustomValue(ItemAction):
+  def __init__(self, key, step, formatter):
+    super().__init__(width=450, enabled=lambda: custom_setting_editable(key, ui_state.started, ui_state.ignition, ui_state.custom_settings))
+    self.key, self.step, self.formatter = key, step, formatter
+    self._minus = self._child(Button("-", lambda: self._change(-1), font_size=45, button_style=ButtonStyle.PILL))
+    self._plus = self._child(Button("+", lambda: self._change(1), font_size=45, button_style=ButtonStyle.PILL))
+
+  def set_touch_valid_callback(self, callback):
+    super().set_touch_valid_callback(callback)
+    self._minus.set_touch_valid_callback(callback)
+    self._plus.set_touch_valid_callback(callback)
+
+  def _change(self, direction):
+    if not self.enabled:
+      return
+    current = ui_state.custom_settings.get(self.key, DEFAULTS[self.key])
+    low, high = RANGES[self.key]
+    new_value = max(low, min(high, current + direction * self.step))
+    ui_state.custom_settings = update_custom_setting(ui_state.params, self.key, new_value)
+
+  def _render(self, rect):
+    width = min(110, rect.width / 3)
+    y = rect.y + (rect.height - BUTTON_HEIGHT) / 2
+    self._minus.set_enabled(self.enabled)
+    self._plus.set_enabled(self.enabled)
+    self._minus.render(rl.Rectangle(rect.x, y, width, BUTTON_HEIGHT))
+    self._plus.render(rl.Rectangle(rect.x + rect.width - width, y, width, BUTTON_HEIGHT))
+    value = ui_state.custom_settings.get(self.key, DEFAULTS[self.key])
+    gui_label(rl.Rectangle(rect.x + width, y, rect.width - 2 * width, BUTTON_HEIGHT),
+              self.formatter(value), 38, color=rl.WHITE if self.enabled else rl.GRAY,
+              font_weight=FontWeight.MEDIUM, alignment=TextAlignment.CENTER)
+
+
+def _toggle(value):
+  return "ON" if value else "OFF"
+
+
+class CustomSettingItem(ListItem):
+  def show_event(self):
+    super().show_event()
+    self._set_description_visible(True)
+
+  def _handle_mouse_release(self, _mouse_pos):
+    # 설명은 항상 보이게 두고 우측 버튼만 설정값을 변경한다.
+    pass
+
+
+def _row(title, key, step, formatter, description):
+  return CustomSettingItem(title=lambda: tr(title), description=lambda: tr(description), action_item=CustomValue(key, step, formatter))
+
+
+class CustomSettingsLayout(Widget):
+  def __init__(self):
+    super().__init__()
+    self._tab = 0
+    self._tabs = [self._child(Button(lambda title=title: tr(title), lambda i=i: self._select_tab(i), font_size=46,
+                                    button_style=ButtonStyle.PILL))
+                  for i, title in enumerate(("Custom Cruise", "Custom Display", "Custom Vehicle"))]
+    groups = [
+      [
+        _row("Custom cruise control mode", "ParamCruiseMode", 1, lambda v: "OFF" if v == 0 else f"{tr('Custom mode')} {v}",
+             "Zero disables custom speed control; other values currently enable it."),
+        _row("Custom following distance", "ParamCruiseGap", 1, lambda v: tr("Custom not used") if v == 0 else str(v),
+             "Use the speed plan at the selected stock following distance."),
+        _row("Custom curve speed", "ParamCurveSpeedLimit", 5, lambda v: f"{v} km/h", "Adjust speed for curvature above this speed."),
+        _row("Custom automatic cruise engagement", "ParamAutoEngage", 5, lambda v: "OFF" if v <= 30 else f"{v} km/h",
+             "Request engagement above this speed when the accelerator and other conditions are met."),
+        _row("Custom lane change delay", "ParamAutoLaneChange", 10, lambda v: tr("Custom manual") if v == 0 else f"{v / 100:.1f} s",
+             "Set the delay after using the turn signal."),
+      ],
+      [
+        _row("Custom brightness adjustment", "ParamBrightness", 1, lambda v: tr("Custom automatic") if v == 0 else f"{v:+d}",
+             "Adjust automatic screen brightness."),
+        _row("Custom screen timeout", "ParamAutoScreenOff", 1, lambda v: tr("Custom default") if v == 0 else f"{v * 10} s",
+             "Screen timeout while ignition is off."),
+        _row("Custom vehicle tracking", "ShowCarTracking", 1, _toggle, "Show lead vehicles with stock longitudinal control."),
+        _row("Custom debug messages", "ShowDebugMessage", 1, _toggle, "Show custom diagnostic messages."),
+        _row("Custom system information", "ShowSystemInfo", 1, _toggle, "Show CPU and memory usage."),
+      ],
+      [
+        _row("Custom tire pressure", "tpms", 1, _toggle, "Show tire pressures on the driving screen."),
+        _row("Custom lead distance", "ShowLeadDistance", 1, _toggle, "Show lead vehicle distance on the driving screen."),
+        _row("Custom gap display", "ShowCruiseGap", 1, _toggle, "Show the stock cruise following distance."),
+        _row("Custom vehicle diagnostics", "ShowVehicleDiagnostics", 1, _toggle, "Show the vehicle brake input value."),
+      ],
+    ]
+    self._scrollers = [self._child(Scroller(items, line_separator=True, spacing=0)) for items in groups]
+
+  def _select_tab(self, index):
+    if index != self._tab:
+      self._scrollers[self._tab].hide_event()
+      self._tab = index
+      self._scrollers[index].show_event()
+
+  def _render(self, rect):
+    tab_width = rect.width / len(self._tabs)
+    for i, button in enumerate(self._tabs):
+      button.set_button_style(ButtonStyle.PRIMARY if i == self._tab else ButtonStyle.PILL)
+      button.render(rl.Rectangle(rect.x + i * tab_width, rect.y, tab_width - 12, 100))
+    self._scrollers[self._tab].render(rl.Rectangle(rect.x, rect.y + 115, rect.width, max(0, rect.height - 115)))

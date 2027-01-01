@@ -200,14 +200,21 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
     if (msg->addr == 0x4F1U) {
       int cruise_button = msg->data[0] & 0x7U;
       bool main_button = GET_BIT(msg, 3U);
-      hyundai_common_cruise_buttons_check(cruise_button, main_button);
+      bool main_pressed = main_button && !safety.hyundai_community_main_prev;
+      hyundai_common_cruise_buttons_check(cruise_button, main_pressed);
 
-      if ((cruise_button == HYUNDAI_BTN_CANCEL) || main_button)
-      {
-        //hyundai_common_cruise_state_check( true );
-         enter_controls();
-         safety.cruise_engaged_prev = true;
+      if (cruise_button == HYUNDAI_BTN_CANCEL) {
+        // 취소 버튼은 항상 제어 허가를 해제하며 재진입 근거로 사용하지 않는다.
+        exit_controls();
+        safety.hyundai_last_button_interaction = HYUNDAI_PREV_BUTTON_SAMPLES;
+        safety.hyundai_community_cancelled = true;
+      } else if (main_pressed && !safety.brake_pressed && !safety.regen_braking) {
+        // MAIN은 새로 눌렀을 때만 조향 제어를 요청한다.
+        safety.hyundai_community_cancelled = false;
+        enter_controls();
+        safety.cruise_engaged_prev = true;
       }
+      safety.hyundai_community_main_prev = main_button;
     }
 
     // 가속페달 입력은 전기차, 하이브리드, 내연기관 차량마다 다르다.
@@ -232,6 +239,13 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
     if (msg->addr == 0x394U) {
       safety.brake_pressed = ((msg->data[5] >> 5U) & 0x3U) == 0x2U;
     }
+  }
+  // 정차 상태에서도 브레이크를 밟고 있는 동안 재진입하지 않는다.
+  if (safety.brake_pressed || safety.regen_braking) {
+    safety.hyundai_community_cancelled = true;
+  }
+  if (safety.hyundai_community_cancelled) {
+    exit_controls();
   }
 }
 
@@ -307,8 +321,8 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
   if ((msg->addr == 0x4F1U) && !safety_setup.hyundai_longitudinal) {
     int button = msg->data[0] & 0x7U;
 
-    bool allowed_resume = (button == 1) && safety.controls_allowed;
-    bool allowed_set = (button == 2) && safety.cruise_engaged_prev;
+    bool allowed_resume = (button == 1) && safety.controls_allowed && !safety.hyundai_community_cancelled;
+    bool allowed_set = (button == 2) && safety.cruise_engaged_prev && !safety.hyundai_community_cancelled;
     bool allowed_cancel = (button == 4) && safety.cruise_engaged_prev;
 
     if (!(allowed_resume || allowed_set||  allowed_cancel)) {

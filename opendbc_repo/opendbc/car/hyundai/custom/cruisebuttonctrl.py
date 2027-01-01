@@ -305,11 +305,14 @@ class CruiseButtonCtrl:
 
     # ACC 꺼짐
     if not self._is_acc_on(CS):
+      if self.wait_accsafety > 0:
+        self.wait_accsafety -= 1
+        return None
       # 가속페달로 ACC 활성화 시도
       btn = self._try_enable_acc(CS)
       if btn is not None:
+        self.wait_accsafety = self.ACC_SAFETY_INIT_INACTIVE
         return btn
-      self.wait_accsafety = self.ACC_SAFETY_INIT_INACTIVE
       return None
 
     # 버튼 입력 가능 상태가 아니면 리턴
@@ -317,13 +320,23 @@ class CruiseButtonCtrl:
       self.wait_accsafety = self.ACC_SAFETY_INIT
       return None
 
+    if self.wait_accsafety > 0:
+      self.wait_accsafety -= 1
+      return None
+
 
     # 외부 목표 미지정
-    if CS.customCS.cruiseGap == CS.customCS.gapSet:
+    if CS.customCS.cruiseGap > 0 and CS.customCS.cruiseGap == CS.customCS.gapSet:
+      if not CS.customCS.speed_plan_valid:
+        self.reset()
+        return None
       plan_kph = float(getattr(CS.customCS, "speed_plan_kph", 0.0))
     else:
       plan_kph = CS.customCS.cruise_set_speed_kph
 
+    if not np.isfinite(plan_kph):
+      self.reset()
+      return None
     if plan_kph < self.MIN_SET_SPEED_KPH:
       plan_kph = self.MIN_SET_SPEED_KPH
 
@@ -341,8 +354,5 @@ class CruiseButtonCtrl:
     self._prepare_set_point(CS, target)
     handler = self._case_map[self._state]
     btn_signal = handler(CS)
-
-    if self.wait_accsafety > 0:
-      self.wait_accsafety -= 1
 
     return btn_signal

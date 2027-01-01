@@ -1,5 +1,6 @@
 import copy
 import math
+import time
 import numpy as np
 import opendbc.custom.loger as trace1
 import openpilot.cereal.messaging as messaging
@@ -56,6 +57,8 @@ class CarStateCustom:
     self.old_acc_active = 0
     self.prev_acc_active = 0
     self.oldCruiseStateEnabled = False
+    self._cancel_latched = False
+    self._prev_main_button = False
     self.controlsAllowed = 0
 
     # 버튼/세트 속도
@@ -83,6 +86,7 @@ class CarStateCustom:
 
     # 외부/플래너 파생
     self.speed_plan_kph = 0.0
+    self.speed_plan_valid = False
     self.cruise_set_mode = 0
     self.cruiseGap = 0
     self.control_mode = 0
@@ -222,12 +226,14 @@ class CarStateCustom:
 
     # Planner 기반 속도 (kph)
     speeds = getattr(self.sm['longitudinalPlan'], 'speeds', [])
-    if len(speeds):
-      self.speed_plan_kph = float(speeds[-1]) * CV.MS_TO_KPH
+    self.speed_plan_valid = bool(len(speeds) and self.sm.all_checks(['longitudinalPlan']) and
+                                 math.isfinite(float(speeds[-1])) and float(speeds[-1]) > 0.0)
+    self.speed_plan_kph = float(speeds[-1]) * CV.MS_TO_KPH if self.speed_plan_valid else 0.0
 
     # UI Custom
-    if self.sm.updated.get("uICustom", False):
+    if self.sm.updated.get("uICustom", False) and self.sm.valid['uICustom']:
       ui_comm = self.sm['uICustom'].community
+      self.menu_debug = int(self.sm['uICustom'].userInterface.showDebugMessage)
       cm = int(getattr(ui_comm, 'cruiseMode', self.cruise_set_mode))
       cg = int(getattr(ui_comm, 'cruiseGap', self.cruiseGap))
       csl = float(getattr(ui_comm, 'curveSpeedLimit', self.curveSpeedLimit))
@@ -238,6 +244,12 @@ class CarStateCustom:
       if getattr(self, 'curveSpeedLimit', None) != csl: self.curveSpeedLimit = csl
       if getattr(self, 'autoEngage', None) != ae: self.autoEngage = ae
       if getattr(self, 'autoLaneChange', None) != alc: self.autoLaneChange = alc
+
+    # 설정 송신이 끊기면 기존 자동 제어 설정을 계속 사용하지 않는다.
+    if not self.sm.valid['uICustom'] or time.monotonic() - self.sm.recv_time['uICustom'] > 3.0:
+      self.cruise_set_mode = 0
+      self.autoEngage = 30
+      self.autoLaneChange = 0
 
 
     # 모델 곡률/이격
@@ -396,6 +408,24 @@ class CarStateCustom:
   def lfa_engage(self, ret):
     self._update_controls_allowed()
 
+    main_buttons = getattr(self.CS, "main_buttons", ())
+    main_button = bool(main_buttons[-1]) if main_buttons else False
+    main_pressed = main_button and not self._prev_main_button
+    self._prev_main_button = main_button
+
+    # 브레이크와 취소 이후에는 새로운 MAIN 입력 전까지 재진입하지 않는다.
+    if ret.brakePressed or ret.regenBraking or self._current_cruise_button() == Buttons.CANCEL:
+      self._cancel_latched = True
+      self.oldCruiseStateEnabled = False
+      ret.cruiseState.enabled = False
+      return
+    if self._cancel_latched:
+      if not main_pressed:
+        ret.cruiseState.enabled = False
+        return
+      self._cancel_latched = False
+      self.oldCruiseStateEnabled = True
+
     # 초기 쿨다운
     if self.timer_init > 0:
       self.timer_init -= 1
@@ -446,7 +476,8 @@ class CarStateCustom:
 
 
   def _auto_lane_change(self, ret):
-    if self.autoLaneChange == 0:
+    if (self.autoLaneChange == 0 or not self.controlsAllowed or not ret.cruiseState.enabled or
+        ret.brakePressed or ret.regenBraking):
       return
     """
     자동 차선변경 보조 로직
@@ -577,6 +608,9 @@ class CarStateCustom:
       self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0),
 
     ))
+    ret.carSCustom.alertTextMsg1 = trace1.global_alertTextMsg1
+    ret.carSCustom.alertTextMsg2 = trace1.global_alertTextMsg2
+    ret.carSCustom.alertTextMsg3 = trace1.global_alertTextMsg3
 
 
   # ----------------------------
