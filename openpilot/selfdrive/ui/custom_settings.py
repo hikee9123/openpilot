@@ -5,7 +5,7 @@ import math
 # 주행 기능의 초기값은 비활성화한다. 밝기와 타임아웃은 기본 동작을 유지한다.
 DEFAULTS = {
   "ParamCruiseMode": 0, "ParamCruiseGap": 0, "ParamCurveSpeedLimit": 70,
-  "ParamAutoEngage": 30, "ParamAutoLaneChange": 0,
+  "ParamAutoEngage": 30, "ParamAutoLaneChange": 0, "ParamGasSet5": 0,
   "ParamBrightness": 0, "ParamAutoScreenOff": 0,
   "ShowCarTracking": 0, "ShowDebugMessage": 0, "ShowSystemInfo": 0,
   "tpms": 0, "ShowLeadDistance": 0, "ShowCruiseGap": 0, "ShowVehicleDiagnostics": 0, "ShowSpeedCandidate": 0,
@@ -18,6 +18,7 @@ RANGES = {
   "ShowCarTracking": (0, 1), "ShowDebugMessage": (0, 1), "ShowSystemInfo": (0, 1),
   "tpms": (0, 1), "ShowLeadDistance": (0, 1), "ShowCruiseGap": (0, 1), "ShowVehicleDiagnostics": (0, 1),
   "ShowSpeedCandidate": (0, 1),
+  "ParamGasSet5": (0, 1),
 }
 
 
@@ -67,6 +68,7 @@ def populate_custom_message(message, settings):
   community.curveSpeedLimit = settings['ParamCurveSpeedLimit']
   community.autoEngage = settings['ParamAutoEngage']
   community.autoLaneChange = settings['ParamAutoLaneChange']
+  community.gasSet5 = bool(settings['ParamGasSet5'])
   ui = message.uICustom.userInterface
   ui.showDebugMessage = settings['ShowDebugMessage']
   ui.showCarTracking = settings['ShowCarTracking']

@@ -926,3 +926,9 @@ msgstr "가속 페달 해제 후 아래 5km/h 단위 후보를 표시합니다. 
 msgid "Speed candidate (preview)"
 msgstr "속도 후보 (미리보기)"
 
+msgid "Accelerator SET at 5 km/h"
+msgstr "가속 중 5km/h마다 SET"
+
+msgid "Request SET when accelerating past a 5 km/h boundary; requires community cruise mode."
+msgstr "가속 중 5km/h 경계를 넘으면 SET을 요청합니다. 커스텀 크루즈 모드가 필요합니다."
+

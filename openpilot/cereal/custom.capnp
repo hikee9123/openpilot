@@ -34,6 +34,7 @@ struct CustomReserved3 @0xda96579883444c35 {
     angleOffsetDeg @6 :Float32;
     autoEngage @7 :Int16;
     autoLaneChange @8 :Int16;
+    gasSet5 @9 :Bool;
   }
 
   struct UserInterface {

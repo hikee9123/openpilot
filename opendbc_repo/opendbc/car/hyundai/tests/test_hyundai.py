@@ -111,8 +111,10 @@ class TestHyundaiFingerprint(unittest.TestCase):
     fingerprint[2][0x485] = 4
     cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
     controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
-    controller.customCC = SimpleNamespace(NC=SimpleNamespace(reset=Mock()), create_button_messages=Mock())
+    controller.customCC = SimpleNamespace(NC=SimpleNamespace(reset=Mock()), gas_set=SimpleNamespace(inhibit=Mock()),
+                                          create_button_messages=Mock())
     cc = structs.CarControl()
+    cc.enabled = True
     out = structs.CarState()
     out.cruiseState.available = True
     car_state = SimpleNamespace(lkas11={}, clu11={}, out=out, customCS=object())

@@ -20,11 +20,47 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
   def test_custom_buttons_require_enabled_controls(self):
     controller = object.__new__(CarControllerCustom)
     controller.NC = SimpleNamespace(reset=Mock(), update=Mock())
+    controller.gas_set = SimpleNamespace(inhibit=Mock())
     sends = []
     controller.create_button_messages(None, sends, SimpleNamespace(enabled=False), None, 0)
     controller.NC.reset.assert_called_once()
     controller.NC.update.assert_not_called()
     self.assertEqual(sends, [])
+
+  def test_gas_set_crossing_sends_one_frame_and_waits_for_feedback(self):
+    cp_config = SimpleNamespace(openpilotLongitudinalControl=False)
+    controller = CarControllerCustom(cp_config)
+    controller.NC = SimpleNamespace(reset=Mock(), update=Mock(return_value=None))
+    now = 10_000_000_000
+    clu = {'CF_Clu_Vanz': 84., 'CF_Clu_SPEED_UNIT': 0, 'CF_Clu_CruiseSwState': 0, 'CF_Clu_CruiseSwMain': 0}
+    scc11, scc12 = {'VSetDis': 82., 'MainMode_ACC': 1}, {'ACCMode': 2}
+    cp = SimpleNamespace(vl={'CLU11': clu, 'SCC11': scc11, 'SCC12': scc12}, ts_nanos={
+      'CLU11': dict.fromkeys(clu, now), 'SCC11': dict.fromkeys(scc11, now), 'SCC12': dict.fromkeys(scc12, now),
+      'E_EMS11': {'CR_Vcu_AccPedDep_Pos': now}, 'TCS13': {'DriverOverride': now}})
+    custom = SimpleNamespace(gas_set_cp=cp, gas_set_cp_cruise=cp, gas_set_5=True, cruise_set_mode=1,
+                             controlsAllowed=True, sm=SimpleNamespace(all_checks=lambda _: True))
+    state = SimpleNamespace(customCS=custom, clu11={'CF_Clu_AliveCnt1': 7},
+                            out=SimpleNamespace(gasPressed=False, brakePressed=False, regenBraking=False,
+                                                cruiseState=SimpleNamespace(available=True)))
+    cc = SimpleNamespace(enabled=True, cruiseControl=SimpleNamespace(cancel=False, resume=False))
+    sends = []
+    with patch('opendbc.car.hyundai.custom.carcontroller.time.monotonic_ns', return_value=now), \
+         patch('opendbc.car.hyundai.custom.carcontroller.hyundaican.create_clu11', return_value=('SET',)) as pack:
+      controller.create_button_messages(None, sends, cc, state, 0)
+      state.out.gasPressed = True
+      controller.create_button_messages(None, sends, cc, state, 1)
+      clu['CF_Clu_Vanz'] = 85.5
+      controller.create_button_messages(None, sends, cc, state, 2)
+      controller.create_button_messages(None, sends, cc, state, 3)
+      self.assertEqual(sends, [('SET',)])
+      self.assertEqual(pack.call_args.args[1], 8)
+      self.assertEqual(pack.call_args.args[3], Buttons.SET_DECEL)
+      self.assertFalse(controller._gas_set_allowed(cc, state, now + 300_000_001)[0])
+      clu['CF_Clu_SPEED_UNIT'] = 1
+      self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
+      clu['CF_Clu_SPEED_UNIT'] = 0
+      state.out.brakePressed = True
+      self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
 
   def test_unavailable_speed_plan_does_not_request_buttons(self):
     controller = CruiseButtonCtrl(SimpleNamespace(openpilotLongitudinalControl=False))
@@ -68,7 +104,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
   def test_ui_message_updates_custom_vehicle_settings(self):
     event = log.Event.new_message()
     event.init("uICustom")
-    settings = parse_custom_settings('{"ParamCruiseMode":2,"ParamCruiseGap":3,"ParamAutoEngage":50,"ParamAutoLaneChange":30}')
+    settings = parse_custom_settings('{"ParamCruiseMode":2,"ParamCruiseGap":3,"ParamAutoEngage":50,"ParamAutoLaneChange":30,"ParamGasSet5":1}')
     populate_custom_message(event, settings)
     model = SimpleNamespace(meta=SimpleNamespace(laneChangeState=0), laneLineProbs=[],
                             action=SimpleNamespace(desiredCurvature=0.0), position=None)
@@ -87,10 +123,12 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state.autoEngage, state.autoLaneChange = 30, 0
     state._update_from_submaster()
     self.assertEqual((state.cruise_set_mode, state.cruiseGap, state.autoEngage, state.autoLaneChange), (2, 3, 50, 30))
+    self.assertTrue(state.gas_set_5)
     sm.updated["uICustom"] = False
     sm.recv_time["uICustom"] -= 4.0
     state._update_from_submaster()
     self.assertEqual((state.cruise_set_mode, state.autoEngage, state.autoLaneChange), (0, 30, 0))
+    self.assertFalse(state.gas_set_5)
 
   def test_custom_params_json(self):
     with patch("opendbc.custom.params_json.Params") as params:

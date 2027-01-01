@@ -144,6 +144,10 @@ class CarController(CarControllerBase):
 
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
+      if (self.customCC is not None and (getattr(CS, "customCS", None) is None or not CC.enabled or
+          CC.cruiseControl.cancel or CC.cruiseControl.resume or
+          CS.out.brakePressed or CS.out.regenBraking or not CS.out.cruiseState.available)):
+        self.customCC.gas_set.inhibit()
       if self.customCC is not None and (CC.cruiseControl.cancel or CS.out.brakePressed or CS.out.regenBraking):
         self.customCC.NC.reset()
       if self.cancel_counter > CANCEL_BUTTON_DELAY_FRAMES:

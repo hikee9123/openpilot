@@ -72,6 +72,9 @@ class CarStateCustom:
     self._gas_pressed_prev = False
     self.speed_candidate = SpeedCandidate()
     self.speed_candidate_kph = 0
+    self.gas_set_5 = False
+    self.gas_set_cp = None
+    self.gas_set_cp_cruise = None
     self._cencel_button = True
 
     # 차량/주행 상태
@@ -241,6 +244,7 @@ class CarStateCustom:
       csl = float(getattr(ui_comm, 'curveSpeedLimit', self.curveSpeedLimit))
       ae = int(getattr(ui_comm, 'autoEngage', self.autoEngage))
       alc = int(getattr(ui_comm, 'autoLaneChange', self.autoLaneChange))
+      self.gas_set_5 = bool(getattr(ui_comm, 'gasSet5', False))
       if self.cruise_set_mode != cm: self.cruise_set_mode = cm
       if self.cruiseGap != cg:       self.cruiseGap = cg
       if getattr(self, 'curveSpeedLimit', None) != csl: self.curveSpeedLimit = csl
@@ -252,6 +256,7 @@ class CarStateCustom:
       self.cruise_set_mode = 0
       self.autoEngage = 30
       self.autoLaneChange = 0
+      self.gas_set_5 = False
 
 
     # 모델 곡률/이격
@@ -584,6 +589,7 @@ class CarStateCustom:
   # Update (entry point from CarState)
   # ----------------------------
   def update(self, ret, CS, cp, cp_cruise, cp_cam):
+    self.gas_set_cp, self.gas_set_cp_cruise = cp, cp_cruise
     # SubMaster는 여기서만 업데이트
     self._update_from_submaster()
 

@@ -34,6 +34,7 @@ class TestCustomSettings(unittest.TestCase):
       self.assertEqual(result["ParamCruiseMode"], 0)
       self.assertEqual(result["ParamAutoEngage"], 30)
       self.assertEqual(result["ParamAutoLaneChange"], 0)
+      self.assertEqual(result["ParamGasSet5"], 0)
 
   def test_write_preserves_other_keys_and_clamps(self):
     params = FakeParams('{"other": 7, "ParamCruiseMode": 1}')
