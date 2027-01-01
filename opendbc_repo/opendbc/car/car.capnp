@@ -204,6 +204,8 @@ struct CarState {
   lowSpeedAlert @56 :Bool;  # lost steering control due to a dynamic min steering speed
   blockPcmEnable @60 :Bool;  # whether to allow PCM to enable this frame
   carNotReady @61 :Bool;  # car is transiently refusing engagement, used to prevent a fault if engaged
+  # 기존 @49 필드는 유지하고 사용자 차량 상태를 새 번호에 추가한다.
+  carSCustom @62 :CarSCustom;
 
   # cruise state
   cruiseState @10 :CruiseState;
@@ -228,6 +230,27 @@ struct CarState {
 
   fuelGauge @41 :Float32; # battery or fuel tank level from [0.0, 1.0]
   charging @43 :Bool;
+
+  struct CarSCustom {
+    tpms @0 :Tpms;
+    alertTextMsg1 @1 :Text;
+    alertTextMsg2 @2 :Text;
+    alertTextMsg3 @3 :Text;
+    electGearStep @4 :Int16;
+    supportedCars @5 :List(Text);
+    breakPos @6 :Float32;
+    leadDistance @7 :Float32;
+    gapSet @8 :Int16;
+    touched @9 :Int16;
+
+    struct Tpms {
+      unit @0 :Int16;
+      fl @1 :Float32;
+      fr @2 :Float32;
+      rl @3 :Float32;
+      rr @4 :Float32;
+    }
+  }
 
   struct WheelSpeeds {
     # optional wheel speeds

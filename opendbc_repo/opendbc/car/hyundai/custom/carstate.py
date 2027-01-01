@@ -2,10 +2,11 @@ import copy
 import math
 import numpy as np
 import opendbc.custom.loger as trace1
-import cereal.messaging as messaging
+import openpilot.cereal.messaging as messaging
 
 from typing import  List, Tuple
-from cereal import car, log
+from opendbc.car import structs as car
+from openpilot.cereal import log
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import CAR, Buttons
 from opendbc.custom.params_json import read_json_file
@@ -206,6 +207,11 @@ class CarStateCustom:
     """pandaStates 기반 제어 허용 플래그 업데이트"""
     self.controlsAllowed = 1 if any(ps.controlsAllowed for ps in self.sm['pandaStates']) else 0
 
+  def _current_cruise_button(self):
+    # 현재 차량 상태는 버튼 입력을 deque에 보관한다.
+    buttons = getattr(self.CS, "cruise_buttons", ())
+    return buttons[-1] if buttons else Buttons.NONE
+
 
   # ----------------------------
   # SubMaster ingestion
@@ -293,7 +299,7 @@ class CarStateCustom:
 
   def _cruise_control_mode_toggle(self):
     """RES/SET 버튼으로 메뉴 모드 토글(기존 로직 유지)"""
-    cruise_buttons = getattr(self.CS, "prev_cruise_buttons", 0)
+    cruise_buttons = self._current_cruise_button()
     if cruise_buttons == self.cruise_buttons_old:
       return
 
@@ -352,7 +358,7 @@ class CarStateCustom:
     self._sync_on_gas_release(_gas_now)
 
 
-    cruise_buttons = getattr(self.CS, "prev_cruise_buttons", 0)
+    cruise_buttons = self._current_cruise_button()
     self._update_button_press_timer(cruise_buttons)
 
     # 길게 누름 처리
@@ -499,7 +505,7 @@ class CarStateCustom:
   # ----------------------------
   def _update_vehicle_general_states(self, ret, cp, cp_cam) -> None:
     self.brakePos   = float(self._vl(cp, "E_EMS11", "Brake_Pedal_Pos", 0.0))
-    ret.engineRpmDEPRECATED = float(self._vl(cp, "E_EMS11", "N", 0.0)) # opkr
+    ret.deprecated.engineRpm = float(self._vl(cp, "E_EMS11", "N", 0.0))
     self.Cruise_Limit_Status = int(self._vl(cp, "E_EMS11", "Cruise_Limit_Status", 0))
     self.Cruise_Limit_Target = int(self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0))
     self.is_highway = bool(self._vl(cp_cam, "LFAHDA_MFC", "HDA_Icon_State", 0))
@@ -548,7 +554,7 @@ class CarStateCustom:
       self._vl(cp, "TPMS11", "PRESSURE_RR", 0.0),
     )
 
-    cruise_buttons = getattr(self.CS, "prev_cruise_buttons", 0)
+    cruise_buttons = self._current_cruise_button()
     if cruise_buttons in (Buttons.CANCEL, Buttons.RES_ACCEL, Buttons.SET_DECEL):
       carSCustom.touched += 1
       if cruise_buttons == Buttons.CANCEL:

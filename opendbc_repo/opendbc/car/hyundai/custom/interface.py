@@ -1,4 +1,4 @@
-from cereal import car
+from opendbc.car import structs as car
 from openpilot.common.params import Params
 from opendbc.car import get_safety_config
 

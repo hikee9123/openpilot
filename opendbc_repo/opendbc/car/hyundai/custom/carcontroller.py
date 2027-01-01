@@ -1,4 +1,4 @@
-from cereal import car
+from opendbc.car import structs as car
 
 from opendbc.car.hyundai.values import Buttons
 from opendbc.car.hyundai    import hyundaican
