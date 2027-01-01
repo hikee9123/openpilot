@@ -11,11 +11,11 @@
   .driver_torque_allowance = 50, \
   .driver_torque_multiplier = 2, \
   .type = TorqueDriverLimited, \
-   /* the EPS faults when the steering angle is above a certain threshold for too long. to prevent this, */ \
-   /* we allow setting CF_Lkas_ActToi bit to 0 while maintaining the requested torque value for two consecutive frames */ \
+   /* 조향각이 일정 한도를 오랫동안 넘으면 EPS에 오류가 발생하므로, */ \
+   /* 요청 토크를 유지하면서 CF_Lkas_ActToi 비트를 두 프레임 연속 0으로 설정할 수 있다. */ \
   .min_valid_request_frames = 89, \
   .max_invalid_request_frames = 2, \
-  .min_valid_request_rt_interval = 810000,  /* 810ms; a ~10% buffer on cutting every 90 frames */ \
+  .min_valid_request_rt_interval = 810000,  /* 810ms, 90프레임마다 요청을 끊을 때 약 10% 여유 */ \
   .has_steer_req_tolerance = true, \
 }
 
@@ -26,18 +26,18 @@ const LongitudinalLimits HYUNDAI_COMMUNITY_LONG_LIMITS = {
 };
 
 #define HYUNDAI_COMMUNITY_COMMON_TX_MSGS(scc_bus) \
-  {0x340, 0,       8, .check_relay = true, .disable_static_blocking = true}, /* LKAS11 Bus 0 */ \
-  {0x4F1, scc_bus, 4, .check_relay = false},  /* CLU11 Bus 0 (radar-SCC) or 2 (camera-SCC) */ \
-  {0x485, 0,       4, .check_relay = true, .disable_static_blocking = true}, /* stock LFAHDA_MFC */ \
-  {0x251, 2,       8, .check_relay = false},  // MDPS12, Bus 2
+  {0x340, 0,       8, .check_relay = true, .disable_static_blocking = true}, /* LKAS11 버스 0 */ \
+  {0x4F1, scc_bus, 4, .check_relay = false},  /* CLU11 레이더 SCC는 버스 0, 카메라 SCC는 버스 2 */ \
+  {0x485, 0,       4, .check_relay = true, .disable_static_blocking = true}, /* 순정 LFAHDA_MFC */ \
+  {0x251, 2,       8, .check_relay = false},  // MDPS12, 버스 2
 
 #define HYUNDAI_COMMUNITY_LONG_COMMON_TX_MSGS(scc_bus) \
   HYUNDAI_COMMUNITY_COMMON_TX_MSGS(scc_bus) \
-  {0x420, 0,       8, .check_relay = true},   /* SCC11 Bus 0       */ \
-  {0x421, 0,       8, .check_relay = true},   /* SCC12 Bus 0       */ \
-  {0x50A, 0,       8, .check_relay = true},   /* SCC13 Bus 0       */ \
-  {0x389, 0,       8, .check_relay = true},   /* SCC14 Bus 0       */ \
-  {0x4A2, 0,       2, .check_relay = false},  /* FRT_RADAR11 Bus 0 */ \
+  {0x420, 0,       8, .check_relay = true},   /* SCC11 버스 0       */ \
+  {0x421, 0,       8, .check_relay = true},   /* SCC12 버스 0       */ \
+  {0x50A, 0,       8, .check_relay = true},   /* SCC13 버스 0       */ \
+  {0x389, 0,       8, .check_relay = true},   /* SCC14 버스 0       */ \
+  {0x4A2, 0,       2, .check_relay = false},  /* FRT_RADAR11 버스 0 */ \
 
 #define HYUNDAI_COMMUNITY_COMMON_RX_CHECKS(legacy)                                                                                                                                               \
   {.msg = {{0x260, 0, 8, 100U, .max_counter = 3U, .ignore_quality_flag = true},                                                                                           \
@@ -62,7 +62,7 @@ static const CanMsg HYUNDAI_COMMUNITY_TX_MSGS[] = {
 
 #define HYUNDAI_COMMUNITY_SCC11_TIMEOUT 1000000U
 
-// RX freshness is stored in the current safety copy by the shared RX checker.
+// 공통 수신 검사기는 수신 시각을 현재 안전 상태 복사본에 저장한다.
 static bool hyundai_community_stock_passthrough(void) {
   const safety_config *config = &safety_setup.current_safety_config;
   bool scc11_fresh = false;
@@ -122,12 +122,12 @@ static uint32_t hyundai_community_get_checksum(const CANPacket_t *msg) {
 static uint32_t hyundai_community_compute_checksum(const CANPacket_t *msg) {
   uint8_t chksum = 0;
   if (msg->addr == 0x386U) {
-    // count the bits
+    // 비트 수를 센다.
     for (int i = 0; i < 8; i++) {
       uint8_t b = msg->data[i];
       for (int j = 0; j < 8; j++) {
         uint8_t bit = 0;
-        // exclude checksum and counter
+        // 체크섬과 카운터는 제외한다.
         if (((i != 1) || (j < 6)) && ((i != 3) || (j < 6)) && ((i != 5) || (j < 6)) && ((i != 7) || (j < 6))) {
           bit = (b >> (uint8_t)j) & 1U;
         }
@@ -136,14 +136,14 @@ static uint32_t hyundai_community_compute_checksum(const CANPacket_t *msg) {
     }
     chksum = (chksum ^ 9U) & 15U;
   } else {
-    // sum of nibbles
+    // 4비트 단위로 합산한다.
     for (int i = 0; i < 8; i++) {
       if ((msg->addr == 0x394U) && (i == 7)) {
-        continue; // exclude
+        continue; // 이 바이트는 제외한다.
       }
       uint8_t b = msg->data[i];
       if (((msg->addr == 0x260U) && (i == 7)) || ((msg->addr == 0x394U) && (i == 6)) || ((msg->addr == 0x421U) && (i == 7))) {
-        b &= (msg->addr == 0x421U) ? 0x0FU : 0xF0U; // remove checksum
+        b &= (msg->addr == 0x421U) ? 0x0FU : 0xF0U; // 체크섬을 제외한다.
       }
       chksum += (b % 16U) + (b / 16U);
     }
@@ -162,10 +162,10 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
 
   if( safety_setup.hyundai_longitudinal )
   {
-    // SCC12 is on bus 2 for camera-based SCC cars, bus 0 on all others
+    // 카메라 SCC 차량의 SCC12는 버스 2, 나머지 차량은 버스 0에 있다.
     if (msg->addr == 0x421U) {
       if (((msg->bus == 0U) && !safety_setup.hyundai_camera_scc) || ((msg->bus == 2U) && safety_setup.hyundai_camera_scc)) {
-        // 2 bits: 13-14
+        // 2비트, 13~14번
         int cruise_engaged = (GET_BYTES_LE(msg, 0, 4) >> 13) & 0x3U;
         hyundai_common_cruise_state_check(cruise_engaged);
       }
@@ -176,8 +176,8 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
     if ( msg->addr == 0x420U ) //  MainMode_ACC
     {
       if( ((msg->bus == 0) && !safety_setup.hyundai_camera_scc) || ((msg->bus == 2) && safety_setup.hyundai_camera_scc)) {
-        // 0 bit
-        int cruise_engaged = GET_BYTES_LE(msg, 0, 4) & 0x1U; // ACC main_on signal
+        // 0번 비트
+        int cruise_engaged = GET_BYTES_LE(msg, 0, 4) & 0x1U; // ACC 메인 켜짐 신호
         hyundai_common_cruise_state_check(cruise_engaged);
       }
     }
@@ -187,11 +187,11 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
   if (msg->bus == 0U) {
     if (msg->addr == 0x251U) {
       int torque_driver_new = (GET_BYTES_LE(msg, 0, 2) & 0x7ffU) - 1024U;
-      // update array of samples
+      // 샘플 배열을 갱신한다.
       update_sample(&safety.torque_driver, torque_driver_new);
     }
 
-    // ACC steering wheel buttons
+    // 스티어링 휠의 ACC 버튼
     if (msg->addr == 0x4F1U) {
       int cruise_button = msg->data[0] & 0x7U;
       bool main_button = GET_BIT(msg, 3U);
@@ -205,7 +205,7 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
       }
     }
 
-    // gas press, different for EV, hybrid, and ICE models
+    // 가속페달 입력은 전기차, 하이브리드, 내연기관 차량마다 다르다.
     if ((msg->addr == 0x371U) && safety_setup.hyundai_ev_gas_signal) {
       safety.gas_pressed = (((msg->data[4] & 0x7FU) << 1) | (msg->data[3] >> 7)) != 0U;
     } else if ((msg->addr == 0x371U) && safety_setup.hyundai_hybrid_gas_signal) {
@@ -217,7 +217,7 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
     } else {
     }
 
-    // sample wheel speed, averaging opposite corners
+    // 대각선 방향 바퀴의 속도를 샘플링한다.
     if (msg->addr == 0x386U) {
       uint32_t front_left_speed = GET_BYTES_LE(msg, 0, 2) & 0x3FFFU;
       uint32_t rear_right_speed = GET_BYTES_LE(msg, 6, 2) & 0x3FFFU;
@@ -237,8 +237,8 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
-  // LFAHDA_MFC is vehicle-originated and forwarded from the camera bus.
-  // Never transmit a host-generated replacement.
+  // LFAHDA_MFC는 차량에서 생성되어 카메라 버스에서 전달된다.
+  // 호스트가 생성한 대체 메시지는 송신하지 않는다.
   if (msg->addr == 0x485U) {
     return false;
   }
@@ -247,7 +247,7 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
     return false;
   }
 
-  // FCA11: Block any potential actuation
+  // FCA11 작동을 유발할 수 있는 요청을 차단한다.
   if (msg->addr == 0x38DU) {
     int CR_VSM_DecCmd = msg->data[1];
     bool FCA_CmdAct = GET_BIT(msg, 20U);
@@ -258,7 +258,7 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-  // ACCEL: safety check
+  // 가속 명령 안전 검사
   if (msg->addr == 0x421U) {
     int desired_accel_raw = (((msg->data[4] & 0x7U) << 8) | msg->data[3]) - 1023U;
     int desired_accel_val = ((msg->data[5] << 3) | (msg->data[4] >> 5)) - 1023U;
@@ -278,7 +278,7 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-  // LKA STEER: safety check
+  // LKA 조향 명령 안전 검사
   if (msg->addr == 0x340U) {
     int desired_torque = ((GET_BYTES_LE(msg, 0, 4) >> 16) & 0x7ffU) - 1024U;
     bool steer_req = GET_BIT(msg, 27U);
@@ -291,14 +291,14 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-  // UDS: Only tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00") allowed on diagnostics address
+  // UDS 진단 주소에는 tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00")만 허용한다.
   if (msg->addr == 0x7D0U) {
     if ((GET_BYTES_LE(msg, 0, 4) != 0x00803E02U) || (GET_BYTES_LE(msg, 4, 4) != 0x0U)) {
       tx = false;
     }
   }
 
-  // BUTTONS: used for resume spamming and cruise cancellation
+  // 버튼은 RES 반복 송신과 크루즈 취소에 사용한다.
   if ((msg->addr == 0x4F1U) && !safety_setup.hyundai_longitudinal) {
     int button = msg->data[0] & 0x7U;
 
@@ -317,9 +317,9 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
 static safety_config hyundai_community_init(uint16_t param) {
   static const CanMsg HYUNDAI_COMMUNITY_LONG_TX_MSGS[] = {
     HYUNDAI_COMMUNITY_LONG_COMMON_TX_MSGS(0)
-    {0x38D, 0, 8, .check_relay = false}, // FCA11 Bus 0
-    {0x483, 0, 8, .check_relay = false}, // FCA12 Bus 0
-    {0x7D0, 0, 8, .check_relay = false}, // radar UDS TX addr Bus 0 (for radar disable)
+    {0x38D, 0, 8, .check_relay = false}, // FCA11 버스 0
+    {0x483, 0, 8, .check_relay = false}, // FCA12 버스 0
+    {0x7D0, 0, 8, .check_relay = false}, // 레이더 비활성화용 UDS 송신 주소, 버스 0
   };
 
   static const CanMsg HYUNDAI_COMMUNITY_CAMERA_SCC_TX_MSGS[] = {
@@ -336,7 +336,7 @@ static safety_config hyundai_community_init(uint16_t param) {
 
   safety_config ret;
   if (safety_setup.hyundai_longitudinal) {
-    // Use CLU11 (buttons) to manage controls allowed instead of SCC cruise state
+    // SCC 크루즈 상태 대신 CLU11 버튼으로 제어 허가를 관리한다.
     static RxCheck hyundai_community_long_rx_checks[] = {
       HYUNDAI_COMMUNITY_COMMON_RX_CHECKS(false)
     };
@@ -402,9 +402,9 @@ static bool hyundai_community_fwd_hook(int bus_num, int addr) {
 
   bool blocked = true;
 
-  // forward cam to ccan and viceversa, except lkas cmd
+  // LKAS 명령을 제외하고 카메라와 차체 CAN 사이에 전달한다.
   if (bus_num == 0) {
-    if( addr != 0x251 ) { // LKAS 15 event disable.
+    if( addr != 0x251 ) { // LKAS 15 이벤트 비활성화.
         blocked = false;
     }
   }
