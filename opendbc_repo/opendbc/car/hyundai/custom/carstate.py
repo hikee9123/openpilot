@@ -57,8 +57,6 @@ class CarStateCustom:
     self.old_acc_active = 0
     self.prev_acc_active = 0
     self.oldCruiseStateEnabled = False
-    self._cancel_latched = False
-    self._prev_main_button = False
     self.controlsAllowed = 0
 
     # 버튼/세트 속도
@@ -408,24 +406,6 @@ class CarStateCustom:
   def lfa_engage(self, ret):
     self._update_controls_allowed()
 
-    main_buttons = getattr(self.CS, "main_buttons", ())
-    main_button = bool(main_buttons[-1]) if main_buttons else False
-    main_pressed = main_button and not self._prev_main_button
-    self._prev_main_button = main_button
-
-    # 브레이크와 취소 이후에는 새로운 MAIN 입력 전까지 재진입하지 않는다.
-    if ret.brakePressed or ret.regenBraking or self._current_cruise_button() == Buttons.CANCEL:
-      self._cancel_latched = True
-      self.oldCruiseStateEnabled = False
-      ret.cruiseState.enabled = False
-      return
-    if self._cancel_latched:
-      if not main_pressed:
-        ret.cruiseState.enabled = False
-        return
-      self._cancel_latched = False
-      self.oldCruiseStateEnabled = True
-
     # 초기 쿨다운
     if self.timer_init > 0:
       self.timer_init -= 1
@@ -476,8 +456,7 @@ class CarStateCustom:
 
 
   def _auto_lane_change(self, ret):
-    if (self.autoLaneChange == 0 or not self.controlsAllowed or not ret.cruiseState.enabled or
-        ret.brakePressed or ret.regenBraking):
+    if self.autoLaneChange == 0:
       return
     """
     자동 차선변경 보조 로직

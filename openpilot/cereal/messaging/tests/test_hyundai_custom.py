@@ -26,46 +26,6 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     controller.NC.update.assert_not_called()
     self.assertEqual(sends, [])
 
-  def test_cancel_and_brake_require_fresh_main_button(self):
-    state = object.__new__(CarStateCustom)
-    state._update_controls_allowed = Mock()
-    state.CP = SimpleNamespace(openpilotLongitudinalControl=False)
-    state.CS = SimpleNamespace(cruise_buttons=deque([Buttons.CANCEL]), main_buttons=deque([0]))
-    state.timer_init = 0
-    state.oldCruiseStateEnabled = True
-    state._prev_main_button = False
-    state._cancel_latched = False
-    ret = structs.CarState.new_message()
-    ret.gearShifter = "drive"
-    ret.cruiseState.available = True
-    ret.cruiseState.enabled = True
-    state.lfa_engage(ret)
-    self.assertFalse(ret.cruiseState.enabled)
-    state.CS.cruise_buttons.append(Buttons.NONE)
-    ret.cruiseState.enabled = True
-    state.lfa_engage(ret)
-    self.assertFalse(ret.cruiseState.enabled)
-    state.CS.main_buttons.append(1)
-    state.lfa_engage(ret)
-    self.assertTrue(ret.cruiseState.enabled)
-    ret.brakePressed = True
-    state.lfa_engage(ret)
-    self.assertFalse(ret.cruiseState.enabled)
-    ret.brakePressed = False
-    state.lfa_engage(ret)
-    self.assertFalse(ret.cruiseState.enabled)
-
-  def test_auto_lane_change_requires_engagement_and_no_brake(self):
-    state = object.__new__(CarStateCustom)
-    state.autoLaneChange = 30
-    ret = structs.CarState.new_message()
-    for allowed, enabled, brake in ((False, True, False), (True, False, False), (True, True, True)):
-      state.controlsAllowed = allowed
-      ret.cruiseState.enabled = enabled
-      ret.brakePressed = brake
-      state._auto_lane_change(ret)
-      self.assertFalse(ret.steeringPressed)
-
   def test_unavailable_speed_plan_does_not_request_buttons(self):
     controller = CruiseButtonCtrl(SimpleNamespace(openpilotLongitudinalControl=False))
     controller.initialized = True
