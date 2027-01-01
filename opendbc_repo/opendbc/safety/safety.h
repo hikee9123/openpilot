@@ -17,6 +17,7 @@
 #include "opendbc/safety/modes/gm.h"
 #include "opendbc/safety/modes/ford.h"
 #include "opendbc/safety/modes/hyundai.h"
+#include "opendbc/safety/modes/hyundai_community.h"
 #include "opendbc/safety/modes/chrysler.h"
 #include "opendbc/safety/modes/chrysler_cusw.h"
 #include "opendbc/safety/modes/rivian.h"
@@ -342,6 +343,7 @@ static const safety_hook_config safety_hook_registry[] = {
   {SAFETY_GM, &gm_hooks},
   {SAFETY_HONDA_BOSCH, &honda_bosch_hooks},
   {SAFETY_HYUNDAI, &hyundai_hooks},
+  {SAFETY_HYUNDAI_COMMUNITY, &hyundai_community_hooks},
   {SAFETY_CHRYSLER, &chrysler_hooks},
   {SAFETY_SUBARU, &subaru_hooks},
   {SAFETY_VOLKSWAGEN_MQB, &volkswagen_mqb_hooks},
@@ -376,6 +378,13 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
 
   safety_config cfg = {0};
 
+  // 그랜저 IG 하이브리드 순정 SCC 파라미터만 허용한다.
+  const bool invalid_community = (mode == SAFETY_HYUNDAI_COMMUNITY) && (param != 2U);
+  if (invalid_community) {
+    mode = SAFETY_SILENT;
+    param = 0U;
+  }
+
   int set_status = -1;  // not set
   int hook_config_count = SAFETY_ARRAY_LEN(safety_hook_registry);
   for (int i = 0; i < hook_config_count; i++) {
@@ -394,7 +403,7 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
   safety_setup.current_safety_config.tx_msgs = cfg.tx_msgs;
   safety_setup.current_safety_config.tx_msgs_len = cfg.tx_msgs_len;
   safety_setup.current_safety_config.disable_forwarding = cfg.disable_forwarding;
-  return set_status;
+  return invalid_community ? -1 : set_status;
 }
 
 // B runs first, so safety is A again once a hook returns

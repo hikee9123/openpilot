@@ -32,11 +32,14 @@ static void divergent_transform(CANPacket_t *msg, int destination_bus) {
 }
 
 int main(void) {
-  assert(set_safety_hooks(24U, 2U) == -1);
-  assert(set_safety_hooks(SAFETY_HYUNDAI, 2U) == 0);
-  safety_a.setup.current_hooks = &hyundai_community_hooks;
-  safety_a.setup.current_safety_config = hyundai_community_hooks.init(2U);
-  safety_b = safety_a;
+  assert(set_safety_hooks(24U, 0U) == -1);
+  assert(safety_setup.current_safety_mode == SAFETY_SILENT);
+  assert(set_safety_hooks(24U, 2U) == 0);
+  assert(safety_setup.current_hooks == &hyundai_community_hooks);
+  CANPacket_t cancel = {.addr = 0x4F1U, .data_len_code = 4U, .data = {4U, 0U, 0U, 0x10U}};
+  assert(safety_rx_hook(&cancel));
+  assert(safety.controls_allowed && safety.cruise_engaged_prev);
+  assert(set_safety_hooks(24U, 2U) == 0);
 
   CANPacket_t hda = {.addr = 0x485U, .bus = 2U, .data_len_code = 4U, .data = {0x12U, 0x34U, 0x46U, 0x78U}};
   const uint8_t original[4] = {0x12U, 0x34U, 0x46U, 0x78U};

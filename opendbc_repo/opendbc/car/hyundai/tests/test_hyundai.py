@@ -1,12 +1,15 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from opendbc.car import gen_empty_fingerprint
+from opendbc.car import gen_empty_fingerprint, structs
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
+from opendbc.car.hyundai.carcontroller import CarController
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.radar_interface import RADAR_START_ADDR
-from opendbc.car.hyundai.values import CAR, DATE_FW_ECUS, CANFD_FUZZY_WHITELIST, \
+from opendbc.car.hyundai.values import CAR, DBC, DATE_FW_ECUS, CANFD_FUZZY_WHITELIST, \
                                          PLATFORM_CODE_ECUS, HYUNDAI_VERSION_REQUEST_LONG, \
                                          HyundaiFlags, get_platform_codes, HyundaiSafetyFlags, match_fw_to_car_fuzzy
 from opendbc.car.hyundai.fingerprints import FW_VERSIONS
@@ -52,6 +55,44 @@ def cars_with(flags):
 
 
 class TestHyundaiFingerprint(unittest.TestCase):
+  def test_community_does_not_send_host_hda_replacement(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0].update({0x420: 8, 0x421: 8})
+    fingerprint[2][0x485] = 4
+    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
+    cc = structs.CarControl()
+    car_state = SimpleNamespace(lkas11={}, clu11={})
+
+    with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)), \
+         patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lfahda_mfc", return_value=(0x485, b"", 0)) as hda:
+      for model, expected in ((CarParams.SafetyModel.hyundaiCommunity, 0), (CarParams.SafetyModel.hyundai, 1)):
+        cp.safetyConfigs[0].safetyModel = model
+        controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
+        result = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
+        assert sum(msg[0] == 0x485 for msg in result) == expected
+      assert hda.call_count == 1
+
+  def test_ig_community_safety_selection(self):
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0].update({0x420: 8, 0x421: 8})
+    fingerprint[2][0x485] = 4
+
+    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
+    assert cp.safetyConfigs[0].safetyModel == CarParams.SafetyModel.hyundaiCommunity
+    assert cp.safetyConfigs[0].safetyParam == 2
+    assert cp.pcmCruise and not cp.openpilotLongitudinalControl
+
+    for bus, address in ((0, 0x420), (0, 0x421), (2, 0x485)):
+      incomplete = gen_empty_fingerprint()
+      incomplete[0].update(fingerprint[0])
+      incomplete[2].update(fingerprint[2])
+      incomplete[bus][address] = 0
+      cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, incomplete, [], False, False, False)
+      assert cp.safetyConfigs[0].safetyModel == CarParams.SafetyModel.hyundai
+
+    cp = CarInterface.get_params(CAR.HYUNDAI_SONATA, fingerprint, [], False, False, False)
+    assert cp.safetyConfigs[0].safetyModel == CarParams.SafetyModel.hyundai
+
   def test_feature_detection(self):
     # LKA steering
     for lka_steering in (True, False):

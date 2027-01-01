@@ -142,6 +142,13 @@ class CarInterface(CarInterfaceBase):
     elif ret.flags & HyundaiFlags.FCEV:
       ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.FCEV_GAS.value
 
+    # 그랜저 IG 하이브리드의 순정 SCC와 카메라 메시지가 확인된 경우에만 Community 모드를 선택한다.
+    if (candidate == CAR.HYUNDAI_AZERA_HEV_6TH_GEN and ret.pcmCruise and
+        not (ret.flags & (HyundaiFlags.CANFD | HyundaiFlags.CAMERA_SCC | HyundaiFlags.LEGACY)) and
+        len(ret.safetyConfigs) == 1 and ret.safetyConfigs[0].safetyParam == 2 and
+        fingerprint[0].get(0x420) == 8 and fingerprint[0].get(0x421) == 8 and fingerprint[2].get(0x485) == 4):
+      ret.safetyConfigs[0].safetyModel = structs.CarParams.SafetyModel.hyundaiCommunity
+
     # Car specific configuration overrides
 
     if candidate == CAR.KIA_OPTIMA_G4_FL:
