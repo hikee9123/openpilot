@@ -61,19 +61,24 @@ static const CanMsg HYUNDAI_COMMUNITY_TX_MSGS[] = {
 };
 
 #define HYUNDAI_COMMUNITY_SCC11_TIMEOUT 1000000U
+#define HYUNDAI_COMMUNITY_SCC12_TIMEOUT 100000U
 
 // 공통 수신 검사기는 수신 시각을 현재 안전 상태 복사본에 저장한다.
-static bool hyundai_community_stock_passthrough(void) {
+static bool hyundai_community_stock_passthrough_at(uint32_t now) {
   const safety_config *config = &safety_setup.current_safety_config;
   bool scc11_fresh = false;
   for (int i = 0; i < config->rx_checks_len; i++) {
     const RxStatus *status = &safety.rx_status[i];
     if (status->msg_seen && (config->rx_checks[i].msg[status->index].addr == 0x420U)) {
-      scc11_fresh = safety_get_ts_elapsed(microsecond_timer_get(), status->last_timestamp) < HYUNDAI_COMMUNITY_SCC11_TIMEOUT;
+      scc11_fresh = safety_get_ts_elapsed(now, status->last_timestamp) < HYUNDAI_COMMUNITY_SCC11_TIMEOUT;
       break;
     }
   }
   return !safety_setup.hyundai_longitudinal && (!safety.acc_main_on || !scc11_fresh);
+}
+
+static bool hyundai_community_stock_passthrough(void) {
+  return hyundai_community_stock_passthrough_at(microsecond_timer_get());
 }
 
 static bool hyundai_community_is_generated_msg(const CANPacket_t *msg) {
@@ -415,11 +420,32 @@ static bool hyundai_community_fwd_hook(int bus_num, int addr) {
   return blocked;
 }
 
+static void hyundai_community_fwd_transform(CANPacket_t *msg, int destination_bus) {
+  // 순정 SCC12가 최근에 수신된 경우에만 조향 표시 비트를 설정한다.
+  bool scc12_fresh = false;
+  const safety_config *config = &safety_setup.current_safety_config;
+  for (int i = 0; i < config->rx_checks_len; i++) {
+    const RxStatus *status = &safety.rx_status[i];
+    if (status->msg_seen && (config->rx_checks[i].msg[status->index].addr == 0x421U)) {
+      scc12_fresh = status->valid_checksum && status->valid_quality_flag &&
+                    (status->wrong_counters < 5) &&
+                    (safety_get_ts_elapsed(safety_ts, status->last_timestamp) < HYUNDAI_COMMUNITY_SCC12_TIMEOUT);
+      break;
+    }
+  }
+  if (!hyundai_community_stock_passthrough_at(safety_ts) && !safety_setup.hyundai_longitudinal &&
+      safety.heartbeat_engaged && scc12_fresh && (msg->bus == 2U) && (destination_bus == 0) &&
+      (msg->addr == 0x485U) && (GET_LEN(msg) == 4U)) {
+    msg->data[2] |= 0x10U;
+  }
+}
+
 const safety_hooks hyundai_community_hooks = {
   .init = hyundai_community_init,
   .rx = hyundai_community_rx_hook,
   .tx = hyundai_community_tx_hook,
   .fwd = hyundai_community_fwd_hook,
+  .fwd_transform = hyundai_community_fwd_transform,
   .get_counter = hyundai_community_get_counter,
   .get_checksum = hyundai_community_get_checksum,
   .compute_checksum = hyundai_community_compute_checksum,

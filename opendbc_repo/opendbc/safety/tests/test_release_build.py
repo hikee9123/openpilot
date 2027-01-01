@@ -24,6 +24,13 @@ class TestBuild(unittest.TestCase):
 static uint32_t now = 1000U;
 uint32_t microsecond_timer_get(void) { return now; }
 
+static void divergent_transform(CANPacket_t *msg, int destination_bus) {
+  (void)destination_bus;
+  if (safety.acc_main_on) {
+    msg->data[2] |= 0x10U;
+  }
+}
+
 int main(void) {
   assert(set_safety_hooks(24U, 2U) == -1);
   assert(set_safety_hooks(SAFETY_HYUNDAI, 2U) == 0);
@@ -31,15 +38,39 @@ int main(void) {
   safety_a.setup.current_safety_config = hyundai_community_hooks.init(2U);
   safety_b = safety_a;
 
-  CANPacket_t hda = {.addr = 0x485U, .bus = 2U, .data_len_code = 4U, .data = {0x12U, 0x34U, 0x56U, 0x78U}};
-  const uint8_t original[4] = {0x12U, 0x34U, 0x56U, 0x78U};
+  CANPacket_t hda = {.addr = 0x485U, .bus = 2U, .data_len_code = 4U, .data = {0x12U, 0x34U, 0x46U, 0x78U}};
+  const uint8_t original[4] = {0x12U, 0x34U, 0x46U, 0x78U};
   assert(safety_fwd_hook(2, hda.addr) == 0);
   assert(!safety_tx_hook(&hda));
+  assert(safety_fwd_transform(&hda, 0));
   assert(memcmp(hda.data, original, sizeof(original)) == 0);
 
   CANPacket_t scc11 = {.addr = 0x420U, .data_len_code = 8U, .data = {1U}};
   assert(safety_rx_hook(&scc11));
   assert(safety_fwd_hook(2, hda.addr) == 0);
+  assert(safety_fwd_transform(&hda, 0));
+  assert(memcmp(hda.data, original, sizeof(original)) == 0);
+  CANPacket_t scc12 = {.addr = 0x421U, .data_len_code = 8U, .data = {0U, 0x20U}};
+  scc12.data[7] = 1U;
+  scc12.data[7] |= hyundai_community_compute_checksum(&scc12) << 4;
+  assert(safety_rx_hook(&scc12));
+  safety_heartbeat(true);
+  assert(safety_fwd_transform(&hda, 2));
+  assert(memcmp(hda.data, original, sizeof(original)) == 0);
+  hda.bus = 0U;
+  assert(safety_fwd_transform(&hda, 0));
+  assert(memcmp(hda.data, original, sizeof(original)) == 0);
+  hda.bus = 2U;
+  assert(safety_fwd_transform(&hda, 0));
+  assert(hda.data[0] == original[0] && hda.data[1] == original[1]);
+  assert(hda.data[2] == (original[2] | 0x10U) && hda.data[3] == original[3]);
+  hda.data[2] = original[2];
+  safety_heartbeat(false);
+  assert(safety_fwd_transform(&hda, 0));
+  assert(memcmp(hda.data, original, sizeof(original)) == 0);
+  safety_heartbeat(true);
+  now += 100000U;
+  assert(safety_fwd_transform(&hda, 0));
   assert(memcmp(hda.data, original, sizeof(original)) == 0);
   hda.bus = 0U;
   assert(!safety_tx_hook(&hda));
@@ -50,6 +81,15 @@ int main(void) {
   safety_b.state.relay_malfunction = true;
   assert(safety_fwd_hook(2, hda.addr) == -1);
   assert(memcmp(hda.data, original, sizeof(original)) == 0);
+
+  safety_hooks divergent = hyundai_community_hooks;
+  divergent.fwd_transform = divergent_transform;
+  safety_a.setup.current_hooks = &divergent;
+  safety_b.setup.current_hooks = &divergent;
+  safety_a.state.acc_main_on = true;
+  safety_b.state.acc_main_on = false;
+  assert(!safety_fwd_transform(&hda, 0));
+  assert(safety_redundancy_fault);
   return 0;
 }
 """
