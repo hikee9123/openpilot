@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from opendbc.safety.tests.libsafety.libsafety_py import _build_libsafety
+from opendbc.safety.tests.test_globals import ROOT, SRC
 
 
 class TestBuild(unittest.TestCase):
@@ -10,6 +14,51 @@ class TestBuild(unittest.TestCase):
 
   def test_release_build(self):
     _build_libsafety(release=True)
+
+  def test_community_stock_hda_forwarding(self):
+    source = SRC + """
+#include <assert.h>
+#include <string.h>
+#include "opendbc/safety/modes/hyundai_community.h"
+
+static uint32_t now = 1000U;
+uint32_t microsecond_timer_get(void) { return now; }
+
+int main(void) {
+  assert(set_safety_hooks(24U, 2U) == -1);
+  assert(set_safety_hooks(SAFETY_HYUNDAI, 2U) == 0);
+  safety_a.setup.current_hooks = &hyundai_community_hooks;
+  safety_a.setup.current_safety_config = hyundai_community_hooks.init(2U);
+  safety_b = safety_a;
+
+  CANPacket_t hda = {.addr = 0x485U, .bus = 2U, .data_len_code = 4U, .data = {0x12U, 0x34U, 0x56U, 0x78U}};
+  const uint8_t original[4] = {0x12U, 0x34U, 0x56U, 0x78U};
+  assert(safety_fwd_hook(2, hda.addr) == 0);
+  assert(!safety_tx_hook(&hda));
+  assert(memcmp(hda.data, original, sizeof(original)) == 0);
+
+  CANPacket_t scc11 = {.addr = 0x420U, .data_len_code = 8U, .data = {1U}};
+  assert(safety_rx_hook(&scc11));
+  assert(safety_fwd_hook(2, hda.addr) == 0);
+  assert(memcmp(hda.data, original, sizeof(original)) == 0);
+  hda.bus = 0U;
+  assert(!safety_tx_hook(&hda));
+
+  now += 1000000U;
+  assert(safety_fwd_hook(2, hda.addr) == 0);
+  safety_a.state.relay_malfunction = true;
+  safety_b.state.relay_malfunction = true;
+  assert(safety_fwd_hook(2, hda.addr) == -1);
+  assert(memcmp(hda.data, original, sizeof(original)) == 0);
+  return 0;
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+      binary = Path(tmp) / "community_hda"
+      for debug in ([], ["-DALLOW_DEBUG"]):
+        subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", *debug, "-I", ROOT,
+                        "-x", "c", "-", "-o", binary], input=source, text=True, check=True)
+        subprocess.run([binary], check=True)
 
 
 if __name__ == "__main__":

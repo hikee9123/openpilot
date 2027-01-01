@@ -395,6 +395,11 @@ static bool hyundai_community_fwd_hook(int bus_num, int addr) {
     return false;
   }
 
+  // Forward the camera's LFAHDA_MFC without altering its payload.
+  if ((bus_num == 2) && (addr == 0x485)) {
+    return false;
+  }
+
   bool blocked = true;
 
   // forward cam to ccan and viceversa, except lkas cmd
