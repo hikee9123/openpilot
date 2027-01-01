@@ -62,6 +62,11 @@ class CarState(CarStateBase):
     self.cluster_speed_counter = CLUSTER_SAMPLE_RATE
 
     self.params = CarControllerParams(CP)
+    self.customCS = None
+    if (CP.carFingerprint == CAR.HYUNDAI_AZERA_HEV_6TH_GEN and
+        any(config.safetyModel == structs.CarParams.SafetyModel.hyundaiCommunity for config in CP.safetyConfigs)):
+      from opendbc.car.hyundai.custom.carstate import CarStateCustom
+      self.customCS = CarStateCustom(CP, self)
 
   def recent_button_interaction(self) -> bool:
     # On some newer model years, the CANCEL button acts as a pause/resume button based on the PCM state
@@ -199,6 +204,12 @@ class CarState(CarStateBase):
     if ret.vEgo > (self.CP.minSteerSpeed + 4.):
       self.low_speed_alert = False
     ret.lowSpeedAlert = self.low_speed_alert
+
+    if self.customCS is not None:
+      self.customCS.update(ret, self, cp, cp_cruise, cp_cam)
+      # 브레이크 입력 중 커스텀 상태가 크루즈를 활성화하지 못하게 한다.
+      if ret.brakePressed or ret.regenBraking:
+        ret.cruiseState.enabled = False
 
     return ret
 

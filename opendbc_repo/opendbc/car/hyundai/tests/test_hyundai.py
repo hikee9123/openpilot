@@ -1,8 +1,9 @@
 import unittest
+from collections import defaultdict
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from opendbc.car import gen_empty_fingerprint, structs
+from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.hyundai.carcontroller import CarController
@@ -55,13 +56,15 @@ def cars_with(flags):
 
 
 class TestHyundaiFingerprint(unittest.TestCase):
-  def test_community_does_not_send_host_hda_replacement(self):
+  @patch("opendbc.car.hyundai.custom.interface.Params")
+  def test_community_does_not_send_host_hda_replacement(self, params):
+    params.return_value.get_bool.return_value = False
     fingerprint = gen_empty_fingerprint()
     fingerprint[0].update({0x420: 8, 0x421: 8})
     fingerprint[2][0x485] = 4
     cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
     cc = structs.CarControl()
-    car_state = SimpleNamespace(lkas11={}, clu11={})
+    car_state = SimpleNamespace(lkas11={}, clu11={}, out=structs.CarState(), customCS=None)
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)), \
          patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lfahda_mfc", return_value=(0x485, b"", 0)) as hda:
@@ -72,7 +75,9 @@ class TestHyundaiFingerprint(unittest.TestCase):
         assert sum(msg[0] == 0x485 for msg in result) == expected
       assert hda.call_count == 1
 
-  def test_ig_community_safety_selection(self):
+  @patch("opendbc.car.hyundai.custom.interface.Params")
+  def test_ig_community_safety_selection(self, params):
+    params.return_value.get_bool.return_value = False
     fingerprint = gen_empty_fingerprint()
     fingerprint[0].update({0x420: 8, 0x421: 8})
     fingerprint[2][0x485] = 4
@@ -92,6 +97,63 @@ class TestHyundaiFingerprint(unittest.TestCase):
 
     cp = CarInterface.get_params(CAR.HYUNDAI_SONATA, fingerprint, [], False, False, False)
     assert cp.safetyConfigs[0].safetyModel == CarParams.SafetyModel.hyundai
+
+    params.return_value.get_bool.return_value = True
+    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
+    assert cp.safetyConfigs[0].safetyModel == CarParams.SafetyModel.hyundai
+    assert cp.safetyConfigs[0].safetyParam == 2
+
+  @patch("opendbc.car.hyundai.custom.interface.Params")
+  def test_community_custom_button_priority(self, params):
+    params.return_value.get_bool.return_value = False
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0].update({0x420: 8, 0x421: 8})
+    fingerprint[2][0x485] = 4
+    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
+    controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
+    controller.customCC = SimpleNamespace(NC=SimpleNamespace(reset=Mock()), create_button_messages=Mock())
+    cc = structs.CarControl()
+    out = structs.CarState()
+    out.cruiseState.available = True
+    car_state = SimpleNamespace(lkas11={}, clu11={}, out=out, customCS=object())
+
+    with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):
+      for brake, regen, cancel, resume in ((False, False, False, False), (True, False, False, False),
+                                          (False, True, False, False), (False, False, True, False),
+                                          (False, False, False, True)):
+        with self.subTest(brake=brake, regen=regen, cancel=cancel, resume=resume):
+          out.brakePressed, out.regenBraking = brake, regen
+          cc.cruiseControl.cancel, cc.cruiseControl.resume = cancel, resume
+          controller.customCC.create_button_messages.reset_mock()
+          controller.customCC.NC.reset.reset_mock()
+          controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
+          assert controller.customCC.create_button_messages.call_count == int(not (brake or regen or cancel or resume))
+          assert controller.customCC.NC.reset.call_count == int(brake or regen or cancel)
+
+  @patch("opendbc.car.hyundai.custom.interface.Params")
+  def test_community_custom_state_brake_priority(self, params):
+    params.return_value.get_bool.return_value = False
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0].update({0x420: 8, 0x421: 8})
+    fingerprint[2][0x485] = 4
+    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
+
+    def enable_cruise(ret, *_args):
+      ret.cruiseState.enabled = True
+
+    fake_state = SimpleNamespace(update=Mock(side_effect=enable_cruise))
+    define = SimpleNamespace(dv={"ELECT_GEAR": {"Elect_Gear_Shifter": {}}})
+    with patch("opendbc.car.hyundai.carstate.CANDefine", return_value=define), \
+         patch("opendbc.car.hyundai.custom.carstate.CarStateCustom", return_value=fake_state):
+      state = CarInterface.CarState(cp)
+    values = defaultdict(lambda: defaultdict(float))
+    values["TCS13"]["DriverOverride"] = 2
+    values_all = {"CLU11": {"CF_Clu_CruiseSwState": [0], "CF_Clu_CruiseSwMain": [0]}}
+    parser = SimpleNamespace(vl=values, vl_all=values_all)
+    ret = state.update({Bus.pt: parser, Bus.cam: parser})
+    assert ret.brakePressed
+    assert not ret.cruiseState.enabled
+    fake_state.update.assert_called_once()
 
   def test_feature_detection(self):
     # LKA steering

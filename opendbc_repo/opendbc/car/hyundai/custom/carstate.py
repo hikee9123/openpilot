@@ -289,7 +289,7 @@ class CarStateCustom:
       self.VSetDis = self._vl(cp_cruise, "SCC11", "VSetDis", 0.0)  # kph
 
       if self.acc_active:
-        ret.cruiseState.speed = self._cruise_speed_button_logic() * CV.KPH_TO_MS
+        ret.cruiseState.speed = self._cruise_speed_button_logic(ret) * CV.KPH_TO_MS
       else:
         ret.cruiseState.speed = 0.0
 
@@ -339,7 +339,7 @@ class CarStateCustom:
         self.cruise_set_speed_kph = max(float(self.clu_Vanz), float(self.TARGET_MIN_KPH))
     self._gas_pressed_prev = gas_now
 
-  def _cruise_speed_button_logic(self) -> float:
+  def _cruise_speed_button_logic(self, ret) -> float:
     """버튼 입력 기반의 세트 속도 관리(원 로직 유지, 가드 추가)"""
     # ACC 활성/비활성 전환 감지
     if self.prev_acc_active != self.acc_active:
@@ -348,7 +348,7 @@ class CarStateCustom:
       self._cencel_button = False
       self.cruise_set_speed_kph = self.VSetDis
 
-    _gas_now = bool(getattr(self.CS.out, "gasPressed", False))
+    _gas_now = bool(ret.gasPressed)
     if not self.acc_active:
       self._gas_pressed_prev = _gas_now
       return float(self.cruise_set_speed_kph)
@@ -559,7 +559,7 @@ class CarStateCustom:
       carSCustom.touched += 1
       if cruise_buttons == Buttons.CANCEL:
         self._cencel_button = True
-    elif self.acc_active and bool(getattr(self.CS.out, "gasPressed", False)):
+    elif self.acc_active and ret.gasPressed:
       carSCustom.touched += 1
 
     ret.carSCustom = carSCustom

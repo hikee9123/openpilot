@@ -53,6 +53,24 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       self.assertEqual(decoded.carSCustom.touched, 1)
       self.assertEqual(decoded.deprecated.engineRpm, 0.0)
 
+  def test_current_gas_input_is_used(self):
+    ret = structs.CarState.new_message()
+    ret.gasPressed = True
+    state = object.__new__(CarStateCustom)
+    state.CS = SimpleNamespace(cruise_buttons=deque([Buttons.SET_DECEL]),
+                               out=SimpleNamespace(gasPressed=False))
+    state.prev_acc_active = True
+    state.acc_active = True
+    state.old_acc_active = True
+    state._gas_pressed_prev = False
+    state.cruise_set_speed_kph = 60.0
+    state.VSetDis = 60.0
+    state.clu_Vanz = 70.0
+    state.cruise_buttons_time = 0
+    state.prev_cruise_btn = Buttons.NONE
+    state._cencel_button = True
+    self.assertEqual(state._cruise_speed_button_logic(ret), 70.0)
+
 
 if __name__ == "__main__":
   unittest.main()

@@ -61,6 +61,11 @@ class CarController(CarControllerBase):
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
     self.cancel_counter = 0
+    self.customCC = None
+    if (CP.carFingerprint == CAR.HYUNDAI_AZERA_HEV_6TH_GEN and
+        any(config.safetyModel == structs.CarParams.SafetyModel.hyundaiCommunity for config in CP.safetyConfigs)):
+      from opendbc.car.hyundai.custom.carcontroller import CarControllerCustom
+      self.customCC = CarControllerCustom(CP)
 
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
@@ -139,6 +144,8 @@ class CarController(CarControllerBase):
 
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
+      if self.customCC is not None and (CC.cruiseControl.cancel or CS.out.brakePressed or CS.out.regenBraking):
+        self.customCC.NC.reset()
       if self.cancel_counter > CANCEL_BUTTON_DELAY_FRAMES:
         can_sends.append(hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.CANCEL, self.CP))
       elif CC.cruiseControl.resume:
@@ -148,6 +155,10 @@ class CarController(CarControllerBase):
           can_sends.extend([hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)] * 25)
           if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
             self.last_button_frame = self.frame
+      elif (self.customCC is not None and getattr(CS, "customCS", None) is not None and
+            CS.out.cruiseState.available and not CC.cruiseControl.cancel and
+            not CS.out.brakePressed and not CS.out.regenBraking):
+        self.customCC.create_button_messages(self.packer, can_sends, CC, CS, self.frame)
 
     if self.frame % 2 == 0 and self.CP.openpilotLongitudinalControl:
       # TODO: unclear if this is needed

@@ -147,7 +147,11 @@ class CarInterface(CarInterfaceBase):
         not (ret.flags & (HyundaiFlags.CANFD | HyundaiFlags.CAMERA_SCC | HyundaiFlags.LEGACY)) and
         len(ret.safetyConfigs) == 1 and ret.safetyConfigs[0].safetyParam == 2 and
         fingerprint[0].get(0x420) == 8 and fingerprint[0].get(0x421) == 8 and fingerprint[2].get(0x485) == 4):
-      ret.safetyConfigs[0].safetyModel = structs.CarParams.SafetyModel.hyundaiCommunity
+      # 커스텀 설정을 적용할 때 차량에서 확인한 하이브리드 파라미터를 유지한다.
+      from opendbc.car.hyundai.custom import interface as custom_interface
+      safety_param = ret.safetyConfigs[0].safetyParam
+      if custom_interface.get_params(ret, candidate):
+        ret.safetyConfigs[0].safetyParam = safety_param
 
     # Car specific configuration overrides
 
