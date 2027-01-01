@@ -86,7 +86,8 @@ def vehicle_info_lines(car_state, settings, translate=lambda text: text):
   lines = []
   if settings["tpms"]:
     p = data.tpms
-    lines.append("TPMS " + " / ".join(measured(v, "") for v in (p.fl, p.fr, p.rl, p.rr)) + " psi")
+    lines.append(f"{translate('TPMS raw')} FL {measured(p.fl, '')}  FR {measured(p.fr, '')}")
+    lines.append(f"RL {measured(p.rl, '')}  RR {measured(p.rr, '')}")
   if settings["ShowLeadDistance"]:
     lines.append(translate("Lead distance") + " " + measured(data.leadDistance, " m"))
   if settings["ShowCruiseGap"]:

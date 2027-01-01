@@ -127,7 +127,9 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state._cencel_button = False
     state.acc_active = False
     state.menu_debug = 0
-    cp = SimpleNamespace(vl={})
+    now = time.monotonic_ns()
+    signals = {"UNIT": 0, "PRESSURE_FL": 38, "PRESSURE_FR": 37, "PRESSURE_RL": 255, "PRESSURE_RR": 0}
+    cp = SimpleNamespace(vl={"TPMS11": signals}, ts_nanos={"TPMS11": dict.fromkeys(signals, now)})
 
     self.assertEqual(state._current_cruise_button(), Buttons.SET_DECEL)
     state._update_vehicle_general_states(ret, cp, cp)
@@ -136,6 +138,8 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       self.assertEqual(decoded.carSCustom.leadDistance, 25.0)
       self.assertEqual(decoded.carSCustom.gapSet, 2)
       self.assertEqual(decoded.carSCustom.touched, 1)
+      self.assertEqual((decoded.carSCustom.tpms.fl, decoded.carSCustom.tpms.fr,
+                        decoded.carSCustom.tpms.rl, decoded.carSCustom.tpms.rr), (38., 37., 0., 0.))
       self.assertEqual(decoded.deprecated.engineRpm, 0.0)
 
   def test_debug_text_is_attached_to_vehicle_message(self):

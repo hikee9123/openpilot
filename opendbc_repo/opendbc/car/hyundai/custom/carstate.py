@@ -10,6 +10,7 @@ from opendbc.car import structs as car
 from openpilot.cereal import log
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import CAR, Buttons
+from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.custom.params_json import read_json_file
 from openpilot.common.params import Params
 
@@ -527,25 +528,6 @@ class CarStateCustom:
   # ----------------------------
   # Debug / telemetry
   # ----------------------------
-  def _fill_tpms(self, tpms_msg, unit, fl, fr, rl, rr):
-    """
-    unit: 0:psi(입력값이 psi), 1:kPa, 2:bar
-    내부 표시는 psi 기준으로 통일 (필요시 UI에서 단위 라벨만 바꾸세요)
-    """
-    # kPa -> psi = * 0.1450377377
-    # bar -> psi = * 14.5037738
-    if unit == 1: # kPa -> psi
-      factor = 0.1450377377
-    elif unit == 2:  # bar -> psi
-      factor = 14.5037738
-    else:
-      factor = 1.0  # 이미 psi
-    tpms_msg.unit = unit
-    tpms_msg.fl = fl * factor
-    tpms_msg.fr = fr * factor
-    tpms_msg.rl = rl * factor
-    tpms_msg.rr = rr * factor
-
   def _send_debug(self, ret, cp):
 
     carSCustom = car.CarState.CarSCustom.new_message()
@@ -555,14 +537,8 @@ class CarStateCustom:
     carSCustom.gapSet = int(self.gapSet)
     carSCustom.electGearStep = self._vl(cp, "ELECT_GEAR", "Elect_Gear_Step", 0)
 
-    self._fill_tpms(
-      carSCustom.tpms,
-      self._vl(cp, "TPMS11", "UNIT", 0),
-      self._vl(cp, "TPMS11", "PRESSURE_FL", 0.0),
-      self._vl(cp, "TPMS11", "PRESSURE_FR", 0.0),
-      self._vl(cp, "TPMS11", "PRESSURE_RL", 0.0),
-      self._vl(cp, "TPMS11", "PRESSURE_RR", 0.0),
-    )
+    # 단위가 확인되기 전에는 원시값으로 전달하며 0은 표시 불가를 뜻한다.
+    carSCustom.tpms.fl, carSCustom.tpms.fr, carSCustom.tpms.rl, carSCustom.tpms.rr = tpms_values(cp, time.monotonic_ns())
 
     cruise_buttons = self._current_cruise_button()
     if cruise_buttons in (Buttons.CANCEL, Buttons.RES_ACCEL, Buttons.SET_DECEL):

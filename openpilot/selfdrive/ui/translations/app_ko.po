@@ -914,3 +914,6 @@ msgstr "차간거리"
 msgid "Brake input"
 msgstr "브레이크 값"
 
+msgid "TPMS raw"
+msgstr "타이어 원시값"
+

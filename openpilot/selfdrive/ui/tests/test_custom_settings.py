@@ -49,7 +49,7 @@ class TestCustomSettings(unittest.TestCase):
     data = SimpleNamespace(supportedCars=["IG"], tpms=tires, leadDistance=22., gapSet=3, breakPos=0.)
     state = SimpleNamespace(carSCustom=data)
     settings = parse_custom_settings('{"tpms":1,"ShowLeadDistance":1,"ShowCruiseGap":1,"ShowVehicleDiagnostics":1}')
-    self.assertEqual(vehicle_info_lines(state, settings), ["TPMS 35 / 34 / -- / -- psi", "Lead distance 22 m",
+    self.assertEqual(vehicle_info_lines(state, settings), ["TPMS raw FL 35  FR 34", "RL --  RR --", "Lead distance 22 m",
                                                            "Cruise gap 3", "Brake input 0"])
     data.supportedCars = []
     self.assertEqual(vehicle_info_lines(state, settings), [])
