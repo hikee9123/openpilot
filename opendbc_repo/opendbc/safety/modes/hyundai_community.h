@@ -28,8 +28,7 @@ const LongitudinalLimits HYUNDAI_COMMUNITY_LONG_LIMITS = {
 #define HYUNDAI_COMMUNITY_COMMON_TX_MSGS(scc_bus) \
   {0x340, 0,       8, .check_relay = true, .disable_static_blocking = true}, /* LKAS11 버스 0 */ \
   {0x4F1, scc_bus, 4, .check_relay = false},  /* CLU11 레이더 SCC는 버스 0, 카메라 SCC는 버스 2 */ \
-  {0x485, 0,       4, .check_relay = true, .disable_static_blocking = true}, /* 순정 LFAHDA_MFC */ \
-  {0x251, 2,       8, .check_relay = false},  // MDPS12, 버스 2
+  {0x485, 0,       4, .check_relay = true, .disable_static_blocking = true}, /* 순정 LFAHDA_MFC */
 
 #define HYUNDAI_COMMUNITY_LONG_COMMON_TX_MSGS(scc_bus) \
   HYUNDAI_COMMUNITY_COMMON_TX_MSGS(scc_bus) \
@@ -62,28 +61,26 @@ static const CanMsg HYUNDAI_COMMUNITY_TX_MSGS[] = {
 
 #define HYUNDAI_COMMUNITY_SCC11_TIMEOUT 1000000U
 
-// 공통 수신 검사기는 수신 시각을 현재 안전 상태 복사본에 저장한다.
-static bool hyundai_community_stock_passthrough(void) {
+// 순정 SCC의 초기 수신 전과 통신 두절 시에만 카메라 LKAS11을 전달한다.
+static bool hyundai_community_scc11_missing(uint32_t now) {
   const safety_config *config = &safety_setup.current_safety_config;
   bool scc11_fresh = false;
   for (int i = 0; i < config->rx_checks_len; i++) {
     const RxStatus *status = &safety.rx_status[i];
     if (status->msg_seen && (config->rx_checks[i].msg[status->index].addr == 0x420U)) {
-      scc11_fresh = safety_get_ts_elapsed(microsecond_timer_get(), status->last_timestamp) < HYUNDAI_COMMUNITY_SCC11_TIMEOUT;
+      scc11_fresh = safety_get_ts_elapsed(now, status->last_timestamp) < HYUNDAI_COMMUNITY_SCC11_TIMEOUT;
       break;
     }
   }
-  return !safety_setup.hyundai_longitudinal && (!safety.acc_main_on || !scc11_fresh);
+  return !safety_setup.hyundai_longitudinal && !scc11_fresh;
 }
 
 static bool hyundai_community_is_generated_msg(const CANPacket_t *msg) {
   return (msg->addr == 0x340U) || (msg->addr == 0x4F1U) || (msg->addr == 0x485U) ||
-         (msg->addr == 0x251U) || (msg->addr == 0x420U) || (msg->addr == 0x421U) ||
+         (msg->addr == 0x420U) || (msg->addr == 0x421U) ||
          (msg->addr == 0x50AU) || (msg->addr == 0x389U) || (msg->addr == 0x4A2U) ||
          (msg->addr == 0x38DU) || (msg->addr == 0x483U) || (msg->addr == 0x7D0U);
 }
-
-
 
 static uint8_t hyundai_community_get_counter(const CANPacket_t *msg) {
 
@@ -197,11 +194,9 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
       bool main_button = GET_BIT(msg, 3U);
       hyundai_common_cruise_buttons_check(cruise_button, main_button);
 
-      if ( main_button)
-      {
-        //hyundai_common_cruise_state_check( true );
-         enter_controls();
-         safety.cruise_engaged_prev = true;
+      if (main_button && (safety_setup.hyundai_longitudinal || safety.acc_main_on)) {
+        enter_controls();
+        safety.cruise_engaged_prev = true;
       }
     }
 
@@ -243,7 +238,13 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
     return false;
   }
 
-  if (hyundai_community_stock_passthrough() && hyundai_community_is_generated_msg(msg)) {
+  if (hyundai_community_scc11_missing(safety_ts) && hyundai_community_is_generated_msg(msg)) {
+    return false;
+  }
+
+  // MAIN OFF에서는 조향 요청이 없는 토크 0의 LKAS11만 허용한다.
+  const bool main_off = !safety_setup.hyundai_longitudinal && !safety.acc_main_on;
+  if (main_off && (msg->addr != 0x340U)) {
     return false;
   }
 
@@ -282,6 +283,10 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
   if (msg->addr == 0x340U) {
     int desired_torque = ((GET_BYTES_LE(msg, 0, 4) >> 16) & 0x7ffU) - 1024U;
     bool steer_req = GET_BIT(msg, 27U);
+    const bool torque_fault = GET_BIT(msg, 28U);
+    if (main_off && ((desired_torque != 0) || steer_req || torque_fault)) {
+      return false;
+    }
 
     const TorqueSteeringLimits limits = safety_setup.hyundai_alt_limits_2 ? HYUNDAI_COMMUNITY_STEERING_LIMITS_ALT_2 :
                                         safety_setup.hyundai_alt_limits ? HYUNDAI_COMMUNITY_STEERING_LIMITS_ALT : HYUNDAI_COMMUNITY_STEERING_LIMITS;
@@ -391,28 +396,8 @@ static safety_config hyundai_community_init(uint16_t param) {
 
 
 static bool hyundai_community_fwd_hook(int bus_num, int addr) {
-  if (hyundai_community_stock_passthrough()) {
-    return false;
-  }
-
-  // 카메라의 LFAHDA_MFC 데이터를 변경하지 않고 전달한다.
-  if ((bus_num == 2) && (addr == 0x485)) {
-    return false;
-  }
-
-  bool blocked = true;
-
-  // LKAS 명령을 제외하고 카메라와 차체 CAN 사이에 전달한다.
-  if (bus_num == 0) {
-    if( addr != 0x251 ) { // LKAS 15 이벤트 비활성화.
-        blocked = false;
-    }
-  }
-  if ((bus_num == 2) && (addr != 0x340)) {
-    blocked = false;
-  }
-
-  return blocked;
+  // 순정 MDPS12(0→2)와 LFAHDA_MFC(2→0)는 MAIN 상태와 관계없이 전달한다.
+  return (bus_num == 2) && (addr == 0x340) && !hyundai_community_scc11_missing(microsecond_timer_get());
 }
 
 const safety_hooks hyundai_community_hooks = {

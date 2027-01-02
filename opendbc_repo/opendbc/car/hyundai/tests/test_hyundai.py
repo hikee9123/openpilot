@@ -169,7 +169,7 @@ class TestHyundaiFingerprint(unittest.TestCase):
     assert ret.cruiseState.available and not ret.cruiseState.enabled and ret.blockPcmEnable
 
   @patch("opendbc.car.hyundai.custom.interface.Params")
-  def test_community_lkas11_handover(self, params):
+  def test_community_lkas11_main_transition(self, params):
     params.return_value.get_bool.return_value = False
     fingerprint = gen_empty_fingerprint()
     fingerprint[0].update({0x420: 8, 0x421: 8})
@@ -177,15 +177,22 @@ class TestHyundaiFingerprint(unittest.TestCase):
     cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
     controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
     cc = structs.CarControl()
-    cs = SimpleNamespace(lkas11=defaultdict(int), out=structs.CarState(), customCS=None)
-    for main, camera, expected in [(False, None, 0), (False, 13, 14), (False, 14, 15),
-                                   (True, 15, 0), (True, None, 1), (True, 2, 2), (True, 2, 3),
-                                   (False, 8, 9), (True, 9, 10)]:
+    cs = SimpleNamespace(lkas11=defaultdict(int), out=structs.CarState(), customCS=None, is_metric=True)
+    cc.latActive = True
+    cc.actuators.torque = 0.5
+    for main, camera, expected in [(False, 13, 14), (False, 13, 15), (True, 15, 0),
+                                   (True, None, 1), (True, 2, 2), (True, 2, 3),
+                                   (False, 8, 4), (True, 9, 5)]:
       cs.out.cruiseState.available = main
       cs.lkas11_counter = camera
-      msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
+      actuators, msgs = controller.update(cc.as_reader(), cs, 0)
       assert msgs[0][0] == 0x340 and msgs[0][1][4] >> 4 == expected
-      controller.frame += 1
+      command = int.from_bytes(msgs[0][1][2:4], "little")
+      assert bool(command & 0x800) == main
+      if not main:
+        assert command & 0x1fff == 1024
+        assert actuators.torqueOutputCan == 0
+      assert all(msg[0] != 0x251 for msg in msgs)
 
   def test_feature_detection(self):
     # LKA steering

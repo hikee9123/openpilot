@@ -77,11 +77,12 @@ class CarController(CarControllerBase):
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
 
     # >90 degree steering fault prevention
-    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
+    lat_active = CC.latActive and (self.customCC is None or self.CP.openpilotLongitudinalControl or CS.out.cruiseState.available)
+    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, lat_active,
                                                                        self.angle_limit_counter, MAX_ANGLE_FRAMES,
                                                                        MAX_ANGLE_CONSECUTIVE_FRAMES)
 
-    if not CC.latActive:
+    if not lat_active:
       apply_torque = 0
 
     self.apply_torque_last = apply_torque
@@ -118,7 +119,7 @@ class CarController(CarControllerBase):
     else:
       # Hold torque with induced temporary fault when cutting the actuation bit
       # FIXME: we don't use this with CAN FD?
-      torque_fault = CC.latActive and not apply_steer_req
+      torque_fault = lat_active and not apply_steer_req
 
       can_sends.extend(self.create_can_msgs(apply_steer_req, apply_torque, torque_fault, set_speed_in_units, accel,
                                             stopping, hud_control, actuators, CS, CC))
@@ -140,14 +141,11 @@ class CarController(CarControllerBase):
 
     counter = self.frame
     if self.customCC is not None and not self.CP.openpilotLongitudinalControl:
-      # During stock forwarding, prepare the next camera count even before MAIN rises.
-      # Once transmitting, advance once per send despite missing or batched camera samples.
-      if CS.lkas11_counter is not None and (not CS.out.cruiseState.available or self.lkas11_counter is None):
-        self.lkas11_counter = (CS.lkas11_counter + 1) % 16
-      elif self.lkas11_counter is not None:
-        self.lkas11_counter = (self.lkas11_counter + 1) % 16
-      if self.lkas11_counter is not None:
-        counter = self.lkas11_counter
+      # Seed once, then keep a single LKAS11 sequence across MAIN transitions.
+      if self.lkas11_counter is None:
+        self.lkas11_counter = (CS.lkas11_counter + 1) % 16 if CS.lkas11_counter is not None else 0
+      counter = self.lkas11_counter
+      self.lkas11_counter = (counter + 1) % 16
 
     can_sends.append(hyundaican.create_lkas11(self.packer, counter, self.CP, apply_torque, apply_steer_req,
                                               torque_fault, CS.lkas11, sys_warning, sys_state, CC.enabled,
