@@ -116,8 +116,11 @@ class TestHyundaiFingerprint(unittest.TestCase):
     cc = structs.CarControl()
     cc.enabled = True
     out = structs.CarState()
+    out.canValid = True
     out.cruiseState.available = True
-    car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=SimpleNamespace())
+    custom = SimpleNamespace(controlsAllowed=True, acc_active=True, cruise_set_mode=1, cruise_settings_valid=True, VSetDis=100,
+                             driver_max_speed_kph=100, clu_Main=False, standstill_resume_sent=False)
+    car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=custom, cruise_buttons=[0])
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):
       for brake, regen, cancel, resume in ((False, False, False, False), (True, False, False, False),
@@ -131,6 +134,15 @@ class TestHyundaiFingerprint(unittest.TestCase):
           controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
           assert controller.customCC.create_button_messages.call_count == int(not (brake or regen or cancel or resume))
           assert controller.customCC.NC.reset.call_count == int(brake or regen or cancel)
+
+      cc.cruiseControl.resume = True
+      out.cruiseState.standstill = True
+      with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_clu11", return_value=(0x4F1, b"", 0)):
+        for vset, brake, expected in ((100, False, 0), (101, False, 0), (85, True, 0), (85, False, 1), (85, False, 0)):
+          controller.frame += 20
+          custom.VSetDis, out.brakePressed = vset, brake
+          msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
+          assert sum(addr == 0x4F1 for addr, _, _ in msgs) == expected
 
   @patch("opendbc.car.hyundai.custom.interface.Params")
   def test_community_custom_state_brake_priority(self, params):

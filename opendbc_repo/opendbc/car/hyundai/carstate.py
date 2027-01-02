@@ -209,6 +209,8 @@ class CarState(CarStateBase):
 
     if self.customCS is not None:
       self.customCS.update(ret, self, cp, cp_cruise, cp_cam)
+      if ret.brakePressed or ret.regenBraking:
+        ret.cruiseState.enabled = False
       if ret.gearShifter == structs.CarState.GearShifter.park:
         ret.cruiseState.enabled = False
         ret.blockPcmEnable = True

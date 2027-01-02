@@ -29,6 +29,7 @@ class CarControllerCustom:
       fresh = all(t > 0 and 0 <= now_ns - t <= GasSet5.SIGNAL_TIMEOUT_NS for t in timestamps)
       speed, vset = float(clu['CF_Clu_Vanz']), float(scc11['VSetDis'])
       eligible = (fresh and custom.gas_set_5 and custom.cruise_set_mode != 0 and CC.enabled and
+                  custom.driver_max_speed_kph is not None and speed < custom.driver_max_speed_kph and
                   not self.CP.openpilotLongitudinalControl and CS.out.cruiseState.available and
                   not CS.out.brakePressed and not CS.out.regenBraking and
                   not CC.cruiseControl.cancel and not CC.cruiseControl.resume and
@@ -61,8 +62,8 @@ class CarControllerCustom:
     CS.customCS.button_target_kph = getattr(self.NC, 'display_target_kph', None)
     CS.customCS.button_target_following = getattr(self.NC, '_target_from_following', False)
     CS.customCS.button_target_time_ns = time.monotonic_ns()
-    if btn_signal != None:
-      can_sends.extend( [hyundaican.create_clu11( packer, self.resume_cnt, CS.clu11, btn_signal, self.CP)] * 2 )
+    if btn_signal is not None:
+      can_sends.append(hyundaican.create_clu11(packer, self.resume_cnt, CS.clu11, btn_signal, self.CP))
       self.resume_cnt += 1
     else:
       self.resume_cnt = 0

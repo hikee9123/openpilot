@@ -5,6 +5,7 @@ from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_a
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
 from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.custom.cruisebuttonctrl import can_resume
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
 from opendbc.car.interfaces import CarControllerBase
 
@@ -155,26 +156,31 @@ class CarController(CarControllerBase):
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
       # A target is valid only when this control cycle actually selects one.
-      if self.customCC is not None and getattr(CS, "customCS", None) is not None:
-        CS.customCS.button_target_kph = None
-      if (self.customCC is not None and (getattr(CS, "customCS", None) is None or not CC.enabled or
-          CC.cruiseControl.cancel or CC.cruiseControl.resume or
-          CS.out.brakePressed or CS.out.regenBraking or not CS.out.cruiseState.available)):
+      custom = getattr(CS, "customCS", None) if self.customCC is not None else None
+      if custom is not None:
+        custom.button_target_kph = None
+      inhibit = self.customCC is not None and (
+        custom is None or not CC.enabled or CC.cruiseControl.cancel or not CS.out.cruiseState.available or
+        not CS.out.canValid or not custom.controlsAllowed or CS.out.accFaulted or CS.out.brakePressed or CS.out.regenBraking)
+      if self.customCC is not None and (inhibit or CC.cruiseControl.resume):
         self.customCC.gas_set.inhibit()
-      if self.customCC is not None and (CC.cruiseControl.cancel or CS.out.brakePressed or CS.out.regenBraking):
+      if inhibit:
         self.customCC.NC.reset()
       if self.cancel_counter > CANCEL_BUTTON_DELAY_FRAMES:
         can_sends.append(hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.CANCEL, self.CP))
-      elif CC.cruiseControl.resume:
+      elif not inhibit and CC.cruiseControl.resume:
         # send resume at a max freq of 10Hz
-        if (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
-          # send 25 messages at a time to increases the likelihood of resume being accepted
-          can_sends.extend([hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)] * 25)
-          if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
+        if (custom is None or can_resume(CS)) and (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
+          msg = hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)
+          if custom is not None:
+            can_sends.append(msg)
+            custom.standstill_resume_sent = True
             self.last_button_frame = self.frame
-      elif (self.customCC is not None and getattr(CS, "customCS", None) is not None and
-            CS.out.cruiseState.available and not CC.cruiseControl.cancel and
-            not CS.out.brakePressed and not CS.out.regenBraking):
+          else:
+            can_sends.extend([msg] * 25)
+            if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
+              self.last_button_frame = self.frame
+      elif not inhibit and custom is not None:
         self.customCC.create_button_messages(self.packer, can_sends, CC, CS, self.frame)
 
     if self.frame % 2 == 0 and self.CP.openpilotLongitudinalControl:
