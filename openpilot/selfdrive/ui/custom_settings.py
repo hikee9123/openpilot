@@ -13,13 +13,19 @@ DEFAULTS = {
 
 RANGES = {
   "ParamCruiseMode": (0, 15), "ParamCruiseGap": (0, 4), "ParamCurveSpeedLimit": (30, 100),
-  "ParamAutoEngage": (30, 100), "ParamAutoLaneChange": (0, 100),
+  "ParamAutoEngage": (30, 100), "ParamAutoLaneChange": (0, 500),
   "ParamBrightness": (-20, 5), "ParamAutoScreenOff": (0, 120),
   "ShowCarTracking": (0, 1), "ShowDebugMessage": (0, 1), "ShowSystemInfo": (0, 1),
   "tpms": (0, 1), "ShowLeadDistance": (0, 1), "ShowCruiseGap": (0, 1), "ShowVehicleDiagnostics": (0, 1),
   "ShowSpeedCandidate": (0, 1),
   "ParamGasSet5": (0, 1),
 }
+
+
+def normalize_lane_change_delay(value):
+  if value <= 0:
+    return 0
+  return min(500, max(50, ((value + 25) // 50) * 50))
 
 
 def custom_setting_editable(key, started, ignition, settings):
@@ -42,6 +48,8 @@ def parse_custom_settings(raw):
       value = default
     low, high = RANGES[key]
     result[key] = max(low, min(high, value))
+    if key == "ParamAutoLaneChange":
+      result[key] = normalize_lane_change_delay(result[key])
   return result
 
 
@@ -57,8 +65,22 @@ def update_custom_setting(params, key, value):
     saved = {}
   low, high = RANGES[key]
   saved[key] = max(low, min(high, int(value)))
+  if key == "ParamAutoLaneChange":
+    saved[key] = normalize_lane_change_delay(saved[key])
   params.put("CustomParam", json.dumps(saved, ensure_ascii=False), block=True)
   return parse_custom_settings(json.dumps(saved))
+
+
+def migrate_lane_change_delay(params):
+  raw = params.get("CustomParam")
+  try:
+    saved = json.loads(raw) if raw else {}
+    value = int(saved["ParamAutoLaneChange"])
+  except (ValueError, TypeError, UnicodeDecodeError, KeyError, OverflowError):
+    return
+  normalized = normalize_lane_change_delay(value)
+  if value != normalized:
+    update_custom_setting(params, "ParamAutoLaneChange", normalized)
 
 
 def populate_custom_message(message, settings):

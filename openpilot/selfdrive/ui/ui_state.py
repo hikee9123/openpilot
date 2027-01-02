@@ -11,7 +11,7 @@ from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
-from openpilot.selfdrive.ui.custom_settings import parse_custom_settings
+from openpilot.selfdrive.ui.custom_settings import migrate_lane_change_delay, parse_custom_settings
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
@@ -51,6 +51,7 @@ class UIState:
 
   def _initialize(self):
     self.params = Params()
+    migrate_lane_change_delay(self.params)
     self.custom_settings = parse_custom_settings(self.params.get("CustomParam"))
     self.sm = messaging.SubMaster(
       [

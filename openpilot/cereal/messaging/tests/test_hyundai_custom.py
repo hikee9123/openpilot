@@ -122,7 +122,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state.cruise_set_mode, state.cruiseGap = 0, 0
     state.autoEngage, state.autoLaneChange = 30, 0
     state._update_from_submaster()
-    self.assertEqual((state.cruise_set_mode, state.cruiseGap, state.autoEngage, state.autoLaneChange), (2, 3, 50, 30))
+    self.assertEqual((state.cruise_set_mode, state.cruiseGap, state.autoEngage, state.autoLaneChange), (2, 3, 50, 50))
     self.assertTrue(state.gas_set_5)
     sm.updated["uICustom"] = False
     sm.recv_time["uICustom"] -= 4.0
@@ -149,7 +149,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       self.assertEqual(decoded.uICustom.community.cruiseMode, 2)
       self.assertEqual(decoded.uICustom.community.cruiseGap, 3)
       self.assertEqual(decoded.uICustom.community.autoEngage, 50)
-      self.assertEqual(decoded.uICustom.community.autoLaneChange, 30)
+      self.assertEqual(decoded.uICustom.community.autoLaneChange, 50)
       self.assertEqual(decoded.uICustom.userInterface.showDebugMessage, 1)
       self.assertEqual(decoded.uICustom.userInterface.brightness, -5)
 

@@ -2,7 +2,8 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from openpilot.selfdrive.ui.custom_settings import custom_setting_editable, parse_custom_settings, update_custom_setting, vehicle_info_lines
+from openpilot.selfdrive.ui.custom_settings import (custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
+                                                   update_custom_setting, vehicle_info_lines)
 
 
 class FakeParams:
@@ -44,6 +45,22 @@ class TestCustomSettings(unittest.TestCase):
     self.assertEqual(json.loads(params.value)["other"], 7)
     with self.assertRaises(KeyError):
       update_custom_setting(params, "unexpected", 1)
+
+  def test_lane_change_delay_normalization_and_migration(self):
+    for original, expected in ((-10, 0), (0, 0), (1, 50), (24, 50), (30, 50), (74, 50), (75, 100),
+                               (100, 100), (475, 500), (500, 500), (600, 500)):
+      with self.subTest(original=original):
+        params = FakeParams(json.dumps({"ParamAutoLaneChange": original, "other": 7}))
+        self.assertEqual(parse_custom_settings(params.value)["ParamAutoLaneChange"], expected)
+        migrate_lane_change_delay(params)
+        self.assertEqual(json.loads(params.value), {"ParamAutoLaneChange": expected, "other": 7})
+        self.assertEqual(update_custom_setting(params, "ParamAutoLaneChange", original)["ParamAutoLaneChange"], expected)
+        self.assertEqual(json.loads(params.value)["ParamAutoLaneChange"], expected)
+
+    for raw in (None, '{bad', '[]', '{"ParamAutoLaneChange": null}', '{}'):
+      params = FakeParams(raw)
+      migrate_lane_change_delay(params)
+      self.assertEqual(params.value, raw)
 
   def test_vehicle_information_and_missing_values(self):
     tires = SimpleNamespace(fl=35., fr=34., rl=0., rr=float("nan"))
