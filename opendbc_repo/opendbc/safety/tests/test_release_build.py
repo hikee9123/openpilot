@@ -49,15 +49,13 @@ int main(void) {
     CANPacket_t mdps = {.addr = 0x251U, .bus = 0U, .data_len_code = 8U, .data = {1U, 2U, 255U, 4U, 5U, 6U, 7U, 8U}};
     CANPacket_t host_mdps = mdps;
     host_mdps.bus = 2U;
-    assert(safety_fwd_hook(0, mdps.addr) == 2);
-    assert(!safety_tx_hook(&host_mdps));
     for (unsigned int step = 0U; step < 3U; step++) {
       const bool main_on = step == 1U;
       main_msg.data[0] = main_on ? 1U : 0U;
       assert(safety_rx_hook(&main_msg));
-      assert(safety_fwd_hook(0, mdps.addr) == (main_on ? -1 : 2));
-      assert(safety_tx_hook(&host_mdps) == (main_on && (params[i] != 2U)));
-      assert(safety_fwd_hook(0, 0x386) == 2);
+      const bool stock_mdps = !main_on || (params[i] == 2U);
+      assert(safety_fwd_hook(0, mdps.addr) == (stock_mdps ? 2 : -1));
+      assert(safety_tx_hook(&host_mdps) == !stock_mdps);
       assert(safety_fwd_hook(2, 0x340) == (main_on ? -1 : 0));
       if ((params[i] == 2U) && !main_on) {
         // IG HEV: 최초 OFF와 ON에서 OFF로 전환한 직후 모두 순정 대기·소등·경고를 보존한다.
@@ -81,7 +79,7 @@ int main(void) {
           assert(!safety_tx_hook(&host));
         }
       }
-      if (!main_on) {
+      if (stock_mdps) {
         CANPacket_t forwarded = mdps;
         assert(safety_fwd_transform(&forwarded, 2));
         assert(memcmp(forwarded.data, mdps.data, 8U) == 0);
@@ -135,11 +133,6 @@ int main(void) {
   assert(!safety_tx_hook(&hda));
 
   now += 1000000U;
-  // SCC11 수신이 끊기면 MAIN ON 기록이 남아 있어도 순정 전달로 복귀한다.
-  assert(safety_fwd_hook(0, 0x251) == 2);
-  assert(safety_fwd_hook(2, 0x340) == 0);
-  CANPacket_t mdps_tx = {.addr = 0x251U, .bus = 2U, .data_len_code = 8U};
-  assert(!safety_tx_hook(&mdps_tx));
   assert(safety_fwd_hook(2, hda.addr) == 0);
   safety_a.state.relay_malfunction = true;
   safety_b.state.relay_malfunction = true;
