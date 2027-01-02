@@ -2,6 +2,7 @@ import atexit
 import math
 import os
 import queue
+import re
 import time
 import signal
 import sys
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from importlib.resources import as_file, files
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE, PC
+from openpilot.common.korean_alerts import ALERT_CHARS
 from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
 from openpilot.common.realtime import Ratekeeper
 
@@ -70,6 +72,7 @@ ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
 UNIFONT_LANGUAGES = {"ko"}
+HANGUL = re.compile("[가-힣]")
 NOTO_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
   "th": "NotoSansThai-Regular.ttf",
@@ -103,8 +106,10 @@ class TextAlignmentVertical(IntEnum):
   BOTTOM = 2
 
 
-def font_fallback(font: rl.Font) -> rl.Font:
-  """Use the selected language's fallback font when Inter lacks coverage."""
+def font_fallback(font: rl.Font, text: str) -> rl.Font:
+  """Korean alerts can arrive independently of the selected UI language."""
+  if not text.isascii() and HANGUL.search(text):
+    return gui_app.font(FontWeight.UNIFONT)
   if multilang.requires_font_fallback():
     return gui_app.fallback_font()
   return font
@@ -688,14 +693,11 @@ class GuiApplication:
 
   def _load_fonts(self):
     base_chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
-    unifont_chars = set(base_chars)
+    unifont_chars = base_chars | ALERT_CHARS
     for language, code in multilang.languages.items():
       unifont_chars.update(language)
       if code in UNIFONT_LANGUAGES:
         unifont_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
-        if code == "ko":
-          from openpilot.selfdrive.selfdrived.no_entry_ko import ALERT_CHARS
-          unifont_chars.update(ALERT_CHARS)
       elif code not in FONT_FALLBACK_LANGUAGES:
         base_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
 
@@ -721,7 +723,7 @@ class GuiApplication:
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
-      font = font_fallback(font)
+      font = font_fallback(font, text)
       return orig_draw_text_ex(font, text, position, font_size * FONT_SCALE, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)

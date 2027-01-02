@@ -1,6 +1,6 @@
 import raylib_nb as rl
 from openpilot.system.ui.lib.text_measure import measure_text_cached
-from openpilot.system.ui.lib.application import font_fallback
+from openpilot.system.ui.lib.multilang import multilang
 
 
 def _break_long_word(font: rl.Font, word: str, font_size: int, max_width: float, spacing: float = 0) -> list[str]:
@@ -41,14 +41,14 @@ _cache: dict[int, list[str]] = {}
 
 
 def wrap_text(font: rl.Font, text: str, font_size: int, max_width: float, spacing: float = 0) -> list[str]:
-  font = font_fallback(font)
-  spacing = round(spacing, 4)
-  key = hash((font.texture.id, text, font_size, max_width, spacing))
-  if key in _cache:
-    return _cache[key]
-
   if not text or max_width <= 0:
     return []
+
+  spacing = round(spacing, 4)
+  # A Korean alert can wrap onto a line containing only a speed or unit in the UI's normal font.
+  key = hash((font.texture.id, multilang.language, text, font_size, max_width, spacing))
+  if key in _cache:
+    return _cache[key]
 
   # Split text by newlines first to preserve explicit line breaks
   paragraphs = text.split('\n')
