@@ -171,6 +171,13 @@ class CarController(CarControllerBase):
       elif not inhibit:
         self.customCC.create_button_messages(self.packer, can_sends, CC, CS, self.frame)
 
+      if custom.menu_debug:
+        # Observe CLU11 only after all button paths, including cancel and standstill resume.
+        button = next((data[0] & 7 for addr, data, _ in can_sends if addr == 0x4F1), Buttons.NONE)
+        ctrl = self.customCC.NC
+        state = "COOLDOWN" if ctrl.wait_accsafety or ctrl.idle_cooldown_timer else ctrl.state_name()
+        custom.debug_command = (CC.enabled, CC.cruiseControl.cancel, CS.out.canValid, button, state)
+
     if self.frame % 2 == 0 and self.CP.openpilotLongitudinalControl:
       # TODO: unclear if this is needed
       jerk = 3.0 if actuators.longControlState == LongCtrlState.pid else 1.0

@@ -45,6 +45,7 @@ class CarStateCustom:
     self.button_target_kph: float | None = None
     self.button_target_time_ns = 0
     self.button_target_following = False
+    self.debug_command: tuple[bool, bool, bool, int, str] | None = None
     self.LaneChangeState = log.LaneChangeState
 
     # 상태/타이머
@@ -514,6 +515,71 @@ class CarStateCustom:
   # ----------------------------
   # Debug / telemetry
   # ----------------------------
+  def _printf_scc(self, ret, following):
+    # card publishes carState before applying control. Consume the previous decision once.
+    command = self.debug_command
+    enabled, cancel, can_valid, button, state = command or (False, False, False, Buttons.NONE, "IDLE")
+    maximum = self.driver_max_speed_kph
+    data = ret.carSCustom
+    if not self.cruise_set_mode:
+      reason = "MODE_OFF"
+    elif not self.CS.is_metric:
+      reason = "NON_METRIC"
+    elif cancel or self._cancel_pending:
+      reason = "CANCEL"
+    elif ret.brakePressed or ret.regenBraking:
+      reason = "BRAKE"
+    elif ret.gasPressed:
+      reason = "GAS"
+    elif self._current_cruise_button() or self.clu_Main:
+      reason = "DRIVER_BTN"
+    elif not self.acc_active or not ret.cruiseState.available:
+      reason = "SCC_OFF"
+    elif ret.cruiseState.standstill:
+      reason = "SCC_STOP"
+    elif ret.standstill:
+      reason = "STOP"
+    elif command is None:
+      reason = "NO_CONTROL"
+    elif not enabled:
+      reason = "OP_OFF"
+    elif not can_valid or ret.accFaulted or maximum is None:
+      reason = "NO_SPEED"
+    elif not self.controlsAllowed:
+      reason = "PANDA_BLOCK"
+    elif following and not self.speed_plan_valid:
+      reason = "NO_PLAN"
+    elif state == "COOLDOWN":
+      reason = "COOLDOWN"
+    elif self.VSetDis > maximum:
+      reason = "OVER_MAX"
+    elif not following:
+      reason = "GAP_MISMATCH"
+    else:
+      reason = "OK"
+
+    active = reason in ("OK", "OVER_MAX", "GAP_MISMATCH")
+    target = data.buttonTargetKph if data.buttonTargetValid and active else None
+    if not active:
+      state = "STANDSTILL" if reason == "SCC_STOP" else "IDLE"
+      if not ((reason == "CANCEL" and button == Buttons.CANCEL) or (reason == "SCC_STOP" and button == Buttons.RES_ACCEL)):
+        button = Buttons.NONE
+    name = {Buttons.RES_ACCEL: "RES+", Buttons.SET_DECEL: "SET-", Buttons.CANCEL: "CANCEL"}.get(button, "NONE")
+    scc = f"{self.VSetDis:.0f}" if self.acc_active and self.CS.is_metric and self.TARGET_MIN_KPH <= self.VSetDis <= 210 else "--"
+    car = self.clu_Vanz * (1.0 if self.CS.is_metric else CV.MPH_TO_KPH)
+    mpc = f"{self.speed_plan_kph:.1f}" if self.speed_plan_valid else "--"
+    ai = self.sm["modelV2"].action.desiredAcceleration
+    accel = self.sm["longitudinalPlan"].aTarget
+    ai_text = f"{ai:.2f}" if self.sm.all_checks(["modelV2"]) and math.isfinite(ai) else "--"
+    accel_text = f"{accel:.2f}" if self.sm.all_checks(["longitudinalPlan"]) and math.isfinite(accel) else "--"
+
+    trace1.printf1(f"MAX:{maximum if maximum is not None else '--'} SCC:{scc} CAR:{car:.0f}", default_for=data)
+    trace1.printf2(f"MPC:{mpc} GAP:{self.cruiseGap}/{data.gapSet}", default_for=data)
+    trace1.printf3(f"AI:{ai_text} aT:{accel_text}", default_for=data)
+    trace1.printf4(f"TGT:{target:.1f} ERR:{target - self.VSetDis:+.1f}" if target is not None else "TGT:-- ERR:--", default_for=data)
+    trace1.printf5(f"BTN:{name} STATE:{state}", default_for=data)
+    trace1.printf6(f"OP:{int(enabled)} SCC:{int(self.acc_active)} CA:{self.controlsAllowed} {reason}", default_for=data)
+
   def _send_debug(self, ret, cp):
 
     carSCustom = ret.carSCustom
@@ -546,7 +612,9 @@ class CarStateCustom:
     elif self.acc_active and ret.gasPressed:
       carSCustom.touched += 1
 
-    if self.menu_debug:
+    if self.menu_debug and not self.CP.openpilotLongitudinalControl:
+      self._printf_scc(ret, following)
+    elif self.menu_debug:
       ignition = self._vl(cp, "E_EMS11", "IG_Reactive_Stat", 0)
       limit = self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0)
       trace1.write_to(carSCustom, (
@@ -580,3 +648,4 @@ class CarStateCustom:
 
     # 디버그 전송
     self._send_debug(ret, cp)
+    self.debug_command = None

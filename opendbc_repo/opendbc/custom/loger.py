@@ -2,6 +2,7 @@
 
 Each printf replaces one line until cleared. An empty string hides a line,
 and None restores its default. The UI receives a snapshot via carState.
+Pass default_for=carSCustom to supply a per-frame value beneath a manual override.
 """
 
 _lines: list[str | None] = [None] * 6
@@ -18,28 +19,36 @@ def _line(text: str | None) -> str | None:
   return str(text)[:256].replace("\x00", "").replace("\r", " ").replace("\n", " ")
 
 
-def printf1(text: str | None) -> None:
-  _lines[0] = _line(text)
+def _printf(slot: int, text: str | None, default_for) -> None:
+  if default_for is None:
+    _lines[slot] = _line(text)
+  else:
+    override = _lines[slot]
+    setattr(default_for, f"alertTextMsg{slot + 1}", (_line(text) or "") if override is None else override)
 
 
-def printf2(text: str | None) -> None:
-  _lines[1] = _line(text)
+def printf1(text: str | None, *, default_for=None) -> None:
+  _printf(0, text, default_for)
 
 
-def printf3(text: str | None) -> None:
-  _lines[2] = _line(text)
+def printf2(text: str | None, *, default_for=None) -> None:
+  _printf(1, text, default_for)
 
 
-def printf4(text: str | None) -> None:
-  _lines[3] = _line(text)
+def printf3(text: str | None, *, default_for=None) -> None:
+  _printf(2, text, default_for)
 
 
-def printf5(text: str | None) -> None:
-  _lines[4] = _line(text)
+def printf4(text: str | None, *, default_for=None) -> None:
+  _printf(3, text, default_for)
 
 
-def printf6(text: str | None) -> None:
-  _lines[5] = _line(text)
+def printf5(text: str | None, *, default_for=None) -> None:
+  _printf(4, text, default_for)
+
+
+def printf6(text: str | None, *, default_for=None) -> None:
+  _printf(5, text, default_for)
 
 
 def write_to(data, defaults: tuple[str, str, str] = ("", "", "")) -> None:

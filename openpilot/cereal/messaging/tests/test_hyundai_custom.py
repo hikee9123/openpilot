@@ -364,6 +364,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
   def test_debug_text_is_attached_to_vehicle_message(self):
     ret = structs.CarState.new_message()
     state = object.__new__(CarStateCustom)
+    state.CP = SimpleNamespace(openpilotLongitudinalControl=True)
     state.CS = SimpleNamespace(cruise_buttons=deque([Buttons.NONE]))
     state.cars = ["IG HEV"]
     state.brakePos = state.lead_distance = 0.0
