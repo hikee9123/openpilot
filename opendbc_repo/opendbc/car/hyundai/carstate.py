@@ -212,9 +212,7 @@ class CarState(CarStateBase):
       if ret.gearShifter == structs.CarState.GearShifter.park:
         ret.cruiseState.enabled = False
         ret.blockPcmEnable = True
-      # 브레이크 입력 중 커스텀 상태가 크루즈를 활성화하지 못하게 한다.
-      if ret.brakePressed or ret.regenBraking:
-        ret.cruiseState.enabled = False
+
 
     return ret
 
