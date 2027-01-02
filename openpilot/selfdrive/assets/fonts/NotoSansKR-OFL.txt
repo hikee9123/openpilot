@@ -1,4 +1,6 @@
-© 2014-2021 Adobe (http://www.adobe.com/).
+Noto Sans KR Regular 1.004
+Copyright © 2014, 2015 Adobe Systems Incorporated (http://www.adobe.com/).
+https://github.com/commaai/agnos-builder/blob/dbb89c196713949c2db44d52749fe16265ab148a/userspace/usr/share/fonts/NotoSansKR-Regular.otf
 
 This Font Software is licensed under the SIL Open Font License,
 Version 1.1.
