@@ -249,6 +249,59 @@ struct CarState {
     alertTextMsg5 @14 :Text;
     alertTextMsg6 @15 :Text;
     mainEngageDelay @16 :Bool; # Hyundai MAIN request during the existing LFA initialization delay
+    sccDebug @17 :SccDebug;
+
+    # Classic Hyundai stock SCC. Times are monotonic nanoseconds, zero means no event yet.
+    # Counts are cumulative for the card process. RX is observed feedback, not a CAN acknowledgement.
+    struct SccDebug {
+      maxKph @0 :UInt16;
+      maxValid @1 :Bool;
+      previousMaxKph @2 :UInt16;
+      maxCause @3 :Text;
+      maxMonoTime @4 :UInt64;
+      sccKph @5 :Float32;
+      sccValid @6 :Bool;
+      carKph @7 :Float32;
+      mpcKph @8 :Float32;
+      planValid @9 :Bool;
+      targetKph @10 :Float32;
+      targetValid @11 :Bool;
+      gapSetting @12 :UInt8;
+      following @13 :Bool;
+      aiAccel @14 :Float32;
+      aiValid @15 :Bool;
+      aTarget @16 :Float32;
+      aTargetValid @17 :Bool;
+      opEnabled @18 :Bool;
+      sccActive @19 :Bool;
+      controlsAllowed @20 :Bool;
+      safetyModel @21 :CarParams.SafetyModel;
+      txBlockedDelta @22 :UInt32;
+      reason @23 :Text;
+      decisionMonoTime @24 :UInt64;
+      button @25 :UInt8; # CLU11 switch code for the last control cycle
+      txCount @26 :UInt32;
+      rxCount @27 :UInt32;
+      pending @28 :UInt16;
+      timeouts @29 :UInt32;
+      failureStreak @30 :UInt32;
+      waitMs @31 :UInt32;
+      requestMonoTime @32 :UInt64;
+      requestKph @33 :Float32;
+      requestButton @34 :UInt8;
+      responseMonoTime @35 :UInt64;
+      responseMs @36 :UInt32;
+      responseKph @37 :Float32;
+      overMaxKph @38 :Float32;
+      overMaxMonoTime @39 :UInt64;
+      recoveredMonoTime @40 :UInt64;
+      sccChangeMonoTime @41 :UInt64;
+      cruiseMode @42 :UInt8;
+      timeoutMonoTime @43 :UInt64;
+      pandaValid @44 :Bool;
+      decisionValid @45 :Bool;
+      sccMonoTime @46 :UInt64;
+    }
 
     struct Tpms {
       unit @0 :Int16;

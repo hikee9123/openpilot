@@ -42,11 +42,7 @@ def printf6(text: str | None) -> None:
   _lines[5] = _line(text)
 
 
-def write_to(data, defaults: tuple[str, str, str] = ("", "", "")) -> None:
-  first, second, third, fourth, fifth, sixth = _lines
-  data.alertTextMsg1 = defaults[0] if first is None else first
-  data.alertTextMsg2 = defaults[1] if second is None else second
-  data.alertTextMsg3 = defaults[2] if third is None else third
-  data.alertTextMsg4 = fourth or ""
-  data.alertTextMsg5 = fifth or ""
-  data.alertTextMsg6 = sixth or ""
+def write_to(data, defaults: tuple[str, ...] = ()) -> None:
+  for i, override in enumerate(_lines):
+    default = defaults[i] if i < len(defaults) else ""
+    setattr(data, f"alertTextMsg{i + 1}", default if override is None else override)
