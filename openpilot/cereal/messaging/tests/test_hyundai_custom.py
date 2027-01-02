@@ -426,17 +426,26 @@ class TestDriverMaximum(unittest.TestCase):
           self.assertNotEqual(ctrl.update(None, self.cs, i), Buttons.RES_ACCEL)
 
   def test_no_repeat_acceleration_without_new_scc_data(self):
-    self.state.VSetDis = 95
+    self.signals["SCC11"]["VSetDis"] = 95
+    self.tick()
     self.load_plan()
     ctrl = CruiseButtonCtrl(self.cp)
     self.assertEqual([ctrl.update(None, self.cs, i) for i in range(60)].count(Buttons.RES_ACCEL), 1)
+    # A change without a sample newer than the request is not an acknowledgement.
     self.state.VSetDis = 96
-    self.assertEqual([ctrl.update(None, self.cs, i) for i in range(60, 80)].count(Buttons.RES_ACCEL), 1)
-    self.state.VSetDis = 100
-    for i in range(80, 100):
+    for i in range(60, 80):
       self.assertIsNone(ctrl.update(None, self.cs, i))
+    self.signals["SCC11"]["VSetDis"] = 96
+    with patch("time.monotonic_ns", return_value=time.monotonic_ns() + 20_000_000) as clock:
+      self.tick()
+      self.assertEqual([ctrl.update(None, self.cs, i) for i in range(80, 100)].count(Buttons.RES_ACCEL), 1)
+      self.signals["SCC11"]["VSetDis"] = 100
+      clock.return_value += 20_000_000
+      self.tick()
+      for i in range(100, 120):
+        self.assertIsNone(ctrl.update(None, self.cs, i))
 
-  def run_speed_buttons(self, vset, frames, change=None, *, mpc=50., maximum=60):
+  def run_speed_buttons(self, vset, frames, change=None, *, mpc=50., maximum=60, res_delay=None):
     self.state._driver_max_kph = maximum
     self.signals["SCC11"]["VSetDis"] = vset
     self.signals["CLU11"]["CF_Clu_Vanz"] = 50
@@ -449,16 +458,26 @@ class TestDriverMaximum(unittest.TestCase):
     cc = structs.CarControl.new_message(enabled=True)
     packer = CANPacker(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN][Bus.pt])
     requests = []
+    acknowledgements = deque()
     start = time.monotonic_ns()
     with patch("time.monotonic_ns") as clock:
       for frame in range(frames):
         clock.return_value = start + frame * 10_000_000
+        if acknowledgements and acknowledgements[0] == frame:
+          acknowledgements.popleft()
+          self.signals["SCC11"]["VSetDis"] += 1
+          self.assertLessEqual(self.signals["SCC11"]["VSetDis"], maximum)
         self.tick()
         if change:
           change(frame)
         sends = []
         controller.create_button_messages(packer, sends, cc, self.cs, frame)
-        requests.extend((frame, data[0] & 7) for addr, data, _ in sends if addr == 0x4F1)
+        for addr, data, _ in sends:
+          if addr == 0x4F1:
+            button = data[0] & 7
+            requests.append((frame, button))
+            if res_delay and button == Buttons.RES_ACCEL:
+              acknowledgements.append(frame + res_delay)
     return requests
 
   def test_scc_no_response_retries_twice_then_latches_until_disengage(self):
@@ -491,11 +510,18 @@ class TestDriverMaximum(unittest.TestCase):
         self.state.scc_vset_ns = self.frozen
     self.assertEqual(self.run_speed_buttons(69, 240, freeze), [(2, Buttons.SET_DECEL)])
 
-  def test_scc_res_retry_once_and_never_when_blocked(self):
+  def test_scc_res_no_response_warns_without_retry(self):
     requests = self.run_speed_buttons(54, 250, mpc=90)
-    self.assertEqual([btn for _, btn in requests], [Buttons.RES_ACCEL] * 2)
-    self.assertGreaterEqual(requests[1][0] - requests[0][0], 50)
-    self.assertTrue(self.state.scc_button_failed)
+    self.assertEqual(requests, [(2, Buttons.RES_ACCEL)])
+    self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    self.assertTrue(self.out.carSCustom.sccButtonFailed)
+    self.signals["SCC11"]["VSetDis"] = 55
+    with patch("time.monotonic_ns", return_value=self.state.scc_vset_ns + 20_000_000):
+      self.tick()
+    self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    self.assertFalse(self.out.carSCustom.sccButtonFailed)
+
+  def test_scc_res_never_repeats_when_blocked(self):
     for reason in ("ego", "cluster", "clu", "target", "panda", "pedal", "max", "scc", "plan"):
       with self.subTest(reason=reason):
         case = TestDriverMaximum()
@@ -544,21 +570,60 @@ class TestDriverMaximum(unittest.TestCase):
     self.assertEqual(self.run_speed_buttons(54, 200, reverse), [(2, Buttons.SET_DECEL)])
     self.assertTrue(self.state.scc_button_failed)
 
-  def test_scc_res_retry_needs_margin_for_delayed_first_response(self):
-    def near_limit(frame):
-      if frame >= 20:
-        self.out.vEgo = 59.5 / 3.6
-    self.assertEqual(self.run_speed_buttons(54, 200, near_limit, mpc=90), [(2, Buttons.RES_ACCEL)])
+  def test_scc_res_waits_for_each_ack_even_after_timeout(self):
+    for delay in (90, 8, 50, 60, 150):
+      with self.subTest(delay=delay):
+        case = TestDriverMaximum()
+        case.setUp()
+        requests = case.run_speed_buttons(97, 600, mpc=110, maximum=100, res_delay=delay)
+        self.assertIn(len(requests), (2, 3))
+        self.assertTrue(all(btn == Buttons.RES_ACCEL for _, btn in requests))
+        self.assertTrue(all(b[0] - a[0] >= delay for a, b in pairwise(requests)))
+        self.assertEqual(case.state.VSetDis, 97 + len(requests))
+        self.assertFalse(case.state.scc_button_failed)
 
-  def test_scc_res_retry_waits_for_both_delayed_steps_before_raising_again(self):
-    def delayed(frame):
-      if frame == 60:
-        self.signals["SCC11"]["VSetDis"] = 58
-      if frame == 81:
-        self.signals["SCC11"]["VSetDis"] = 59
-    requests = self.run_speed_buttons(57, 200, delayed, mpc=90)
-    self.assertEqual([btn for _, btn in requests], [Buttons.RES_ACCEL] * 2)
-    self.assertFalse(self.state.scc_button_failed)
+  def test_missing_res_does_not_block_set_retries(self):
+    def slow_down(frame):
+      if frame >= 65:
+        self.state.speed_plan_kph = 45
+    requests = self.run_speed_buttons(54, 350, slow_down, mpc=90)
+    self.assertEqual([btn for _, btn in requests], [Buttons.RES_ACCEL] + [Buttons.SET_DECEL] * 3)
+    self.assertTrue(self.state.scc_button_failed)
+
+  def test_late_res_rechecks_lowered_max_before_next_step(self):
+    def lower_max(frame):
+      if frame >= 25:
+        self.state._driver_max_kph = 54
+    requests = self.run_speed_buttons(54, 145, lower_max, mpc=90, res_delay=90)
+    self.assertEqual([btn for _, btn in requests], [Buttons.RES_ACCEL, Buttons.SET_DECEL])
+    self.assertEqual(self.state.driver_max_speed_kph, 54)
+
+  def test_set_ack_cannot_release_an_unanswered_res(self):
+    def slow_down(frame):
+      if frame >= 30:
+        self.state.speed_plan_kph = 45 if frame < 67 else 90
+      if frame == 65:
+        self.signals["SCC11"]["VSetDis"] = 53
+    requests = self.run_speed_buttons(54, 300, slow_down, mpc=90)
+    self.assertEqual([btn for _, btn in requests], [Buttons.RES_ACCEL, Buttons.SET_DECEL])
+
+  def test_late_res_after_target_drops_does_not_cancel_set_retries(self):
+    def slow_down(frame):
+      if frame >= 30:
+        self.state.speed_plan_kph = 45
+    requests = self.run_speed_buttons(54, 300, slow_down, mpc=90, res_delay=90)
+    self.assertEqual([btn for _, btn in requests], [Buttons.RES_ACCEL] + [Buttons.SET_DECEL] * 3)
+
+  def test_unanswered_res_clears_only_on_feedback_or_session_end(self):
+    self.assertEqual(self.run_speed_buttons(54, 100, mpc=90), [(2, Buttons.RES_ACCEL)])
+    with patch("time.monotonic_ns", return_value=self.state.scc_vset_ns + 20_000_000):
+      self.tick(Buttons.GAP_DIST)
+      self.assertIsNotNone(self.state.pending_res)
+      self.tick(stale=True)
+      self.assertIsNotNone(self.state.pending_res)
+      self.signals["SCC12"]["ACCMode"] = 0
+      self.tick()
+      self.assertIsNone(self.state.pending_res)
 
   def test_interrupted_accel_does_not_wait_for_nonexistent_feedback(self):
     self.state.VSetDis = 90
@@ -578,9 +643,12 @@ class TestDriverMaximum(unittest.TestCase):
     controller = CarControllerCustom(self.cp)
     cc = structs.CarControl.new_message(enabled=True)
     self.load_plan()
+    now = time.monotonic_ns()
     for vset, ego, expected in ((95, 90, [Buttons.RES_ACCEL]), (96, 100, []), (100, 90, []), (101, 90, [Buttons.SET_DECEL])):
-      with self.subTest(vset=vset, ego=ego):
-        self.state.VSetDis = vset
+      now += 20_000_000
+      with self.subTest(vset=vset, ego=ego), patch("time.monotonic_ns", return_value=now):
+        self.signals["SCC11"]["VSetDis"] = vset
+        self.tick()
         self.out.vEgo = ego / 3.6
         sends = []
         for frame in range(30):
@@ -779,7 +847,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       'CLU11': dict.fromkeys(clu, now), 'SCC11': dict.fromkeys(scc11, now), 'SCC12': dict.fromkeys(scc12, now),
       'E_EMS11': {'CR_Vcu_AccPedDep_Pos': now}, 'TCS13': {'DriverOverride': now}})
     custom = SimpleNamespace(gas_set_cp=cp, gas_set_cp_cruise=cp, gas_set_5=True, cruise_set_mode=1, VSetDis=82, clu_Vanz=85.5,
-                             driver_max_speed_kph=90, plan_accel_allowed=True, controlsAllowed=True, scc_button_failed=False,
+                             driver_max_speed_kph=90, plan_accel_allowed=True, controlsAllowed=True, scc_button_failed=False, pending_res=None,
                              sm=SimpleNamespace(all_checks=lambda _: True))
     state = SimpleNamespace(customCS=custom, clu11={'CF_Clu_AliveCnt1': 7},
                             out=SimpleNamespace(gasPressed=False, brakePressed=False, regenBraking=False, vEgo=23., vEgoCluster=23.,
@@ -797,6 +865,9 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       self.assertEqual(sends, [('SET',)])
       self.assertEqual(pack.call_args.args[1], 8)
       self.assertEqual(pack.call_args.args[3], Buttons.SET_DECEL)
+      custom.pending_res = object()
+      self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
+      custom.pending_res = None
       self.assertFalse(controller._gas_set_allowed(cc, state, now + 300_000_001)[0])
       custom.driver_max_speed_kph = 85
       self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
@@ -830,7 +901,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     controller.initialized = True
     custom = SimpleNamespace(cruise_set_mode=1, acc_active=True, cruiseGap=2, gapSet=2, controlsAllowed=True, clu_Main=False, ai_accel=0.,
                              speed_plan_valid=True, speed_plan_kph=75.4, VSetDis=90, scc_button_failed=False, pending_speed_press=None,
-                             driver_max_speed_kph=90, plan_accel_allowed=True)
+                             driver_max_speed_kph=90, plan_accel_allowed=True, pending_res=None)
     out = SimpleNamespace(brakePressed=False, gasPressed=False, vEgo=25., standstill=False, cruiseState=SimpleNamespace(standstill=False))
     state = SimpleNamespace(customCS=custom, cruise_buttons=deque([Buttons.NONE]), out=out)
     controller.update(None, state, 0)

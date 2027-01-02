@@ -119,7 +119,7 @@ class TestHyundaiFingerprint(unittest.TestCase):
     out.cruiseState.available = True
     custom = SimpleNamespace(cruise_set_mode=1, driver_max_speed_kph=90, plan_accel_allowed=False, VSetDis=80,
                              clu_Main=False, clu_Vanz=0, controlsAllowed=True, cruise_settings_valid=True, scc_button_failed=False,
-                             standstill_resume_sent=False, pending_speed_press=None)
+                             standstill_resume_sent=False, pending_speed_press=None, pending_res=None)
     car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=custom, cruise_buttons=[0])
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):

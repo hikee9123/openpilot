@@ -1,6 +1,7 @@
 import copy
 import math
 import time
+from dataclasses import replace
 import numpy as np
 import opendbc.custom.loger as trace1
 import openpilot.cereal.messaging as messaging
@@ -10,7 +11,7 @@ from opendbc.car import structs as car
 from openpilot.cereal import log
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import CAR, Buttons
-from opendbc.car.hyundai.custom.cruisebuttonctrl import AI_DECEL_DEADBAND, following_target_kph
+from opendbc.car.hyundai.custom.cruisebuttonctrl import ACK_TIMEOUT_NS, AI_DECEL_DEADBAND, FEEDBACK_MAX_AGE_NS, following_target_kph
 from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
 from opendbc.custom.params_json import read_json_file
@@ -79,7 +80,8 @@ class CarStateCustom:
     self.cruise_settings_valid = False
     self.scc_vset_ns = 0
     self.scc_button_failed = False
-    self.pending_speed_press = None
+    self.pending_speed_press = None  # SET retries have their own counter, independent of RES feedback.
+    self.pending_res = None
     self.standstill_resume_sent = False
     self.plan_accel_allowed = False
     self.ai_accel = 0.0
@@ -419,6 +421,7 @@ class CarStateCustom:
       self.standstill_resume_sent = False
     if not self.mainMode_ACC or not self.acc_active:
       self.pending_speed_press = None
+      self.pending_res = None
       self.scc_button_failed = False
       if self._acc_started_ns:
         self._reset_max_press()
@@ -470,6 +473,15 @@ class CarStateCustom:
 
     self.speed_inputs_valid = True
     self.scc_vset_ns = vset_ns
+    # Only a newer SCC11 reporting a higher setting acknowledges a speed increase.
+    # A timeout, manual input or an intervening SET must not authorize another RES.
+    if (self.pending_res is not None and vset_ns > self.pending_res.sent_ns and
+        now - vset_ns <= FEEDBACK_MAX_AGE_NS and self.VSetDis >= self.pending_res.vset + 1):
+      # A delayed one-step RES may arrive after a SET. Preserve the SET deadline and retry budget.
+      pending_set = self.pending_speed_press
+      if pending_set is not None and pending_set.vset == self.pending_res.vset and self.VSetDis == pending_set.vset + 1:
+        self.pending_speed_press = replace(pending_set, vset=self.VSetDis)
+      self.pending_res = None
     if button != Buttons.NONE or self.clu_Main:
       self.pending_speed_press = None
     if self._driver_max_kph is None:
@@ -674,8 +686,10 @@ class CarStateCustom:
     carSCustom.speedCandidateKph = self.speed_candidate_kph
     maximum = self.driver_max_speed_kph if self.acc_active else None
     carSCustom.driverMaxSpeedKph = maximum or 0
-    carSCustom.sccButtonFailed = self.acc_active and self.scc_button_failed
     carSCustom.sccAboveMax = maximum is not None and self.VSetDis > maximum
+    res_timeout = (self.acc_active and self.pending_res is not None and
+                   self.scc_vset_ns >= self.pending_res.sent_ns + ACK_TIMEOUT_NS)
+    carSCustom.sccButtonFailed = self.acc_active and (self.scc_button_failed or (res_timeout and not carSCustom.sccAboveMax))
     if not self.acc_active:
       carSCustom.presetMaxSpeedKph = self.preset_max_kph or (self.TARGET_MIN_KPH if self.preset_editing else 0)
       carSCustom.presetEditing = self.preset_editing
