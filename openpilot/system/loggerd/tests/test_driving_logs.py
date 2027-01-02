@@ -5,16 +5,19 @@ from types import SimpleNamespace
 
 
 class TestRecording(unittest.TestCase):
-  def test_recording_preference_persists(self):
+  def test_log_preferences_default_off_and_persist_independently(self):
     from openpilot.common.params import ParamKeyFlag, Params
 
     with tempfile.TemporaryDirectory() as tmp:
       params = Params(tmp)
-      self.assertFalse(params.get_bool("RecordDrivingLogs"))
-      for enabled in (True, False):
-        params.put_bool("RecordDrivingLogs", enabled, block=True)
-        params.clear_all(ParamKeyFlag.CLEAR_ON_MANAGER_START | ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
-        self.assertEqual(Params(tmp).get_bool("RecordDrivingLogs"), enabled)
+      self.assertIs(params.get_default_value("UploadLogs"), False)
+      for key, other in (("RecordDrivingLogs", "UploadLogs"), ("UploadLogs", "RecordDrivingLogs")):
+        self.assertFalse(params.get_bool(key))
+        for enabled in (True, False):
+          params.put_bool(key, enabled, block=True)
+          params.clear_all(ParamKeyFlag.CLEAR_ON_MANAGER_START | ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
+          self.assertEqual(Params(tmp).get_bool(key), enabled)
+          self.assertFalse(params.get_bool(other))
 
   def test_recording_requires_opt_in(self):
     from openpilot.system.manager.process_config import managed_processes
@@ -35,6 +38,24 @@ class TestRecording(unittest.TestCase):
           self.assertFalse(run(True, params, cp))
     self.assertTrue(managed_processes["camerad"].should_run(True, params, cp))
     self.assertTrue(managed_processes["logmessaged"].should_run(False, params, cp))
+
+  def test_streaming_requires_uploads_independently_of_navigation(self):
+    from openpilot.system.manager.process_config import managed_processes
+
+    values = {"NavigationEnabled": True, "IsLiveStreaming": True}
+    params = SimpleNamespace(get_bool=lambda key: values.get(key, False))
+    for enabled in (False, True):
+      values["UploadLogs"] = enabled
+      for not_car in (False, True):
+        cp = SimpleNamespace(notCar=not_car)
+        for name in ("webrtcd", "stream_encoderd"):
+          run = managed_processes[name].should_run
+          self.assertEqual(run(False, params, cp), enabled)
+          self.assertEqual(run(True, params, cp), enabled)
+        for name in ("navd", "mapsd", "camerad"):
+          self.assertTrue(managed_processes[name].should_run(True, params, cp))
+        for name in ("updated", "manage_athenad"):
+          self.assertTrue(managed_processes[name].should_run(False, params, cp))
 
 
 class TestDrivingLogs(unittest.TestCase):

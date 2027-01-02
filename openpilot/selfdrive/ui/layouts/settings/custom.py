@@ -124,9 +124,12 @@ class DrivingLogs(Scroller):
     self._count = 0
     self._usage = ""
     self._record = ToggleAction(enabled=_offroad, callback=self._set_recording)
+    self._upload = ToggleAction(enabled=_offroad, callback=self._set_upload)
     super().__init__([
       CustomSettingItem(title=lambda: tr("Record driving logs"), action_item=self._record,
                         description=lambda: tr("Save driving data and video on this device. Diagnostic logs are kept separately.")),
+      CustomSettingItem(title=lambda: tr("Log uploads"), action_item=self._upload,
+                        description=lambda: tr("Off blocks log and video uploads, remote driving data access and live video. Enabling may upload past logs.")),
       text_item(lambda: tr("Stored driving logs"), lambda: self._usage),
       button_item(lambda: tr("Delete all driving logs"), lambda: tr("Delete"), callback=self._confirm_delete,
                   enabled=self._can_delete),
@@ -135,12 +138,20 @@ class DrivingLogs(Scroller):
   def show_event(self):
     super().show_event()
     self._record.set_state(ui_state.params.get_bool("RecordDrivingLogs"))
+    self._upload.set_state(ui_state.params.get_bool("UploadLogs"))
     self._refresh = True
 
   def _set_recording(self, enabled):
     if _offroad():
       ui_state.params.put_bool("RecordDrivingLogs", enabled, block=True)
     self._record.set_state(ui_state.params.get_bool("RecordDrivingLogs"))
+
+  def _set_upload(self, enabled):
+    if _offroad():
+      ui_state.params.put_bool("UploadLogs", enabled, block=True)
+      if not enabled:
+        ui_state.params.put_bool("IsLiveStreaming", False, block=True)
+    self._upload.set_state(ui_state.params.get_bool("UploadLogs"))
 
   def _can_delete(self):
     return self._job is None and self._count > 0 and _offroad()

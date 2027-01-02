@@ -73,6 +73,7 @@ class TestAthenadMethods(OpenpilotTestCase):
     for k, v in self.default_params.items():
       self.params.put(k, v, block=True)
     self.params.put_bool("GsmMetered", True, block=True)
+    self.params.put_bool("UploadLogs", True, block=True)
 
     athenad.upload_queue = queue.PriorityQueue()
     athenad.cur_upload_items.clear()
@@ -308,6 +309,125 @@ class TestAthenadMethods(OpenpilotTestCase):
     resp = athenad._do_upload(item)
     assert resp.status_code == 201
 
+  def test_disabled_uploads_reject_files_clips_and_log_messages(self, mocker):
+    self.params.put_bool("UploadLogs", False, block=True)
+    put = mocker.patch.object(UPLOAD_SESS, "put")
+    path = self._create_file("boot/bootlog")
+    self._create_file("clips/a.mp4", data=b"video")
+    url = "https://example.com/log"
+    resp = dispatcher["uploadFileToUrl"]("boot/bootlog", url, {})
+    assert resp == {"enqueued": 0, "items": [], "failed": ["boot/bootlog"]}
+    assert athenad.upload_queue.empty()
+    with self.assertRaises(athenad.UploadDisabled):
+      athenad._do_upload(athenad.UploadItem(path, url, {}, 0, None))
+    put.assert_not_called()
+    with self.assertRaises(athenad.UploadDisabled):
+      dispatcher["getClipChunk"]("a.mp4", 0)
+    for service in athenad.SERVICE_LIST:
+      with self.assertRaises(athenad.UploadDisabled):
+        dispatcher["getMessage"](service)
+
+  def test_disabled_uploads_block_metadata_and_streaming(self, mocker):
+    self.params.put_bool("UploadLogs", False, block=True)
+    self.params.put_bool("IsOffroad", True, block=True)
+    start = mocker.patch("openpilot.system.webrtc.helpers.post_stream_request")
+    for method, args in (("listDataDirectory", []), ("listUploadQueue", []), ("getClipState", []),
+                         ("startStream", ["offer", True]), ("startStream", ["offer", False])):
+      with self.subTest(method=method), self.assertRaises(athenad.UploadDisabled):
+        dispatcher[method](*args)
+    start.assert_not_called()
+    assert not self.params.get_bool("IsLiveStreaming")
+    assert dispatcher["setNavDestination"](37.5, 127.0) == {"success": 1}
+    assert self.params.get("NavDestination") == {"latitude": 37.5, "longitude": 127.0}
+    assert dispatcher["clearNavDestination"]() == {"success": 1}
+
+  def test_disabled_rpc_preserves_navigation(self, mocker):
+    self.params.put_bool("UploadLogs", False, block=True)
+    mocker.patch.object(athenad, "send_queue", queue.PriorityQueue())
+    mocker.patch.object(athenad, "recv_queue", queue.Queue())
+    athenad.recv_queue.put(athenad.dumps_call("getMessage", {"service": "gpsLocation"}, 1))
+    athenad.recv_queue.put(athenad.dumps_call("setNavDestination", [37.5, 127.0], 2))
+    stop = mocker.Mock()
+    stop.is_set.side_effect = [False, False, True]
+    athenad.jsonrpc_handler(stop)
+    ws = mocker.Mock()
+    stop.is_set.side_effect = [False, False, True]
+    athenad.ws_send(ws, stop)
+    denied, allowed = [json.loads(call.args[0].data) for call in ws.send_frame.call_args_list]
+    assert denied["id"] == 1 and "error" in denied and "result" not in denied
+    assert allowed["id"] == 2 and allowed["result"] == {"success": 1}
+
+  def test_disable_during_stream_start(self, mocker):
+    self.params.put_bool("IsOffroad", True, block=True)
+    mocker.patch("openpilot.system.webrtc.helpers.wait_for_webrtcd",
+                 side_effect=lambda: self.params.put_bool("UploadLogs", False, block=True))
+    start = mocker.patch("openpilot.system.webrtc.helpers.post_stream_request")
+    with self.assertRaises(athenad.UploadDisabled):
+      dispatcher["startStream"]("offer", True)
+    assert not self.params.get_bool("IsLiveStreaming")
+    start.assert_not_called()
+
+  def test_disable_after_metadata_request(self, mocker):
+    mocker.patch.object(athenad, "send_queue", queue.PriorityQueue())
+    mocker.patch.object(athenad, "recv_queue", queue.Queue())
+    self._create_file("boot/bootlog.zst")
+    athenad.recv_queue.put(athenad.dumps_call("listDataDirectory", [], 1))
+    stop = mocker.Mock()
+    stop.is_set.side_effect = [False, True]
+    athenad.jsonrpc_handler(stop)
+    assert athenad.send_queue.qsize() == 1
+    self.params.put_bool("UploadLogs", False, block=True)
+    ws = mocker.Mock()
+    stop.is_set.side_effect = [False, True]
+    athenad.ws_send(ws, stop)
+    ws.send_frame.assert_not_called()
+
+  def test_disable_after_enqueue(self, mocker):
+    self._create_file("qlog.zst")
+    assert dispatcher["uploadFileToUrl"]("qlog.zst", "https://example.com/log", {})["enqueued"] == 1
+    self.params.put_bool("UploadLogs", False, block=True)
+    put = mocker.patch.object(UPLOAD_SESS, "put")
+    stop = mocker.Mock()
+    stop.is_set.side_effect = [False, True]
+    athenad.upload_handler(stop)
+    put.assert_not_called()
+    assert self.params.get("AthenadUploadQueue") == []
+
+  def test_disabled_log_forwarding_preserves_other_responses(self, mocker):
+    self.params.put_bool("UploadLogs", False, block=True)
+    mocker.patch.object(athenad, "PC", False)
+    scan = mocker.patch.object(athenad, "get_logs_to_send_sorted")
+    stop = mocker.Mock()
+    stop.is_set.side_effect = [False, True]
+    athenad.log_handler(stop)
+    scan.assert_not_called()
+
+    mocker.patch.object(athenad, "send_queue", queue.PriorityQueue())
+    athenad.send_queue_push("pending log", athenad.SEND_PRIORITY_LOW, is_log=True)
+    athenad.send_queue_push("normal response", athenad.SEND_PRIORITY_LOW)
+    stop.is_set.side_effect = [False, False, True]
+    ws = mocker.Mock()
+    athenad.ws_send(ws, stop)
+    ws.send_frame.assert_called_once()
+    assert ws.send_frame.call_args.args[0].data == b"normal response"
+
+  def test_disable_during_clip_response(self, mocker):
+    mocker.patch.object(athenad, "send_queue", queue.PriorityQueue())
+    mocker.patch.object(athenad, "recv_queue", queue.Queue())
+    clips = athenad.VideoClips()
+    self._create_file("a.mp4", clips.clip_path, data=b"x" * athenad.WS_FRAME_SIZE)
+    mocker.patch.object(athenad.video_clips, "clip_path", clips.clip_path)
+    athenad.recv_queue.put(athenad.dumps_call("getClipChunk", ["a.mp4", 0], 1))
+    stop = mocker.Mock()
+    stop.is_set.side_effect = [False, True]
+    athenad.jsonrpc_handler(stop)
+    ws = mocker.Mock()
+    ws.send_frame.side_effect = lambda frame: self.params.put_bool("UploadLogs", False, block=True)
+    stop.is_set.side_effect = [False, True]
+    athenad.ws_send(ws, stop)
+    ws.send_frame.assert_called_once()
+    stop.set.assert_called_once()
+
   def test_upload_file_to_url(self, host):
     fn = self._create_file('qlog.zst')
 
@@ -538,11 +658,11 @@ class TestAthenadMethods(OpenpilotTestCase):
     try:
       # with params
       athenad.recv_queue.put_nowait(json.dumps({"method": "cancelUpload", "params": ["0" * 40], "jsonrpc": "2.0", "id": 0}))
-      _, _, resp = athenad.send_queue.get(timeout=3)
+      _, _, resp, _ = athenad.send_queue.get(timeout=3)
       assert json.loads(resp) == {'result': {'success': 0, 'error': 'not found'}, 'id': 0, 'jsonrpc': '2.0'}
       # without params
       athenad.recv_queue.put_nowait(json.dumps({"method": "getNetworkType", "jsonrpc": "2.0", "id": 0}))
-      _, _, resp = athenad.send_queue.get(timeout=3)
+      _, _, resp, _ = athenad.send_queue.get(timeout=3)
       assert json.loads(resp) == {'result': 1, 'id': 0, 'jsonrpc': '2.0'}
       # log forwarding
       athenad.recv_queue.put_nowait(json.dumps({'result': {'success': 1}, 'id': 0, 'jsonrpc': '2.0'}))

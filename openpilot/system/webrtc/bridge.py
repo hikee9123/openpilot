@@ -8,10 +8,16 @@ from teleoprtc.stream import RTCSessionDescription, StreamingOffer
 
 from openpilot.cereal import messaging
 from openpilot.cereal.services import SERVICE_LIST
+from openpilot.common.params import Params
+from openpilot.system.loggerd.log_upload import UploadDisabled, require_uploads
 from openpilot.system.webrtc.helpers import WEBRTCD_PORT
 
 
 async def bridge(ip: str, services_in: list[str], services_out: list[str]) -> None:
+  params = Params()
+  if services_out:
+    require_uploads(params)
+
   async def connect(offer: StreamingOffer) -> RTCSessionDescription:
     body = {"sdp": offer.sdp, "cameras": [], "enabled": True, "raw": True,
             "bridge_services_in": services_out, "bridge_services_out": services_in}
@@ -43,6 +49,7 @@ async def bridge(ip: str, services_in: list[str], services_out: list[str]) -> No
     while not stream.connection_stopped_event.is_set():
       for sock in socks:
         for dat in messaging.drain_sock_raw(sock):
+          require_uploads(params)
           channel.send(dat)
       await asyncio.sleep(0.01)
   finally:
@@ -65,6 +72,9 @@ async def main() -> None:
     try:
       await bridge(args.ip, services_in, services_out)
       print("disconnected")
+    except UploadDisabled as e:
+      print(e)
+      return
     except Exception as e:
       print(f"failed to connect to {args.ip}: {e}")
     await asyncio.sleep(1)

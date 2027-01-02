@@ -39,17 +39,17 @@ from opendbc.car.structs import car
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.api import Api, get_key_pair
 from openpilot.common.basedir import BASEDIR
-from openpilot.common.utils import CallbackReader, get_upload_stream
 from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.system.loggerd.config import CAMERA_FPS, SEGMENT_LENGTH
+from openpilot.system.loggerd.log_upload import UploadDisabled, log_upload_stream, require_uploads
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 from openpilot.tools.lib.helpers import RE
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware.hw import Paths
-from openpilot.system.athena.rpc import (boolean, dict_of, dispatcher, dumps_call, either, handle, integer, is_call, is_response,
+from openpilot.system.athena.rpc import (boolean, dict_of, dispatcher, dumps_call, dumps_error, either, handle, integer, is_call, is_response,
                                          list_of, loads, number, one_of, regex, struct)
 
 
@@ -71,6 +71,8 @@ CLIP_CHUNK_SIZE = 512 * 1024
 
 SEND_PRIORITY_HIGH = 0
 SEND_PRIORITY_LOW = 1
+UPLOAD_METHODS = ("getMessage", "startStream", "listDataDirectory", "listUploadQueue", "uploadFileToUrl", "uploadFilesToUrls",
+                  "getClipChunk", "getClipState", "createClip", "deleteClip", "cancelUpload", "setRouteViewed")
 
 # https://bytesolutions.com/dscp-tos-cos-precedence-conversion-chart,
 # https://en.wikipedia.org/wiki/Differentiated_services
@@ -149,7 +151,7 @@ class UploadItem:
 
 
 recv_queue: Queue[str] = queue.Queue()
-send_queue: Queue[tuple[int, int, str]] = queue.PriorityQueue()
+send_queue: Queue[tuple[int, int, str, bool]] = queue.PriorityQueue()
 upload_queue: Queue[UploadItem] = queue.PriorityQueue()
 log_recv_queue: Queue[str] = queue.Queue()
 cancelled_uploads: set[str] = set()
@@ -157,9 +159,9 @@ cancelled_uploads: set[str] = set()
 cur_upload_items: dict[int, UploadItem | None] = {}
 
 send_seq = itertools.count()
-def send_queue_push(data: str, priority: int) -> None:
+def send_queue_push(data: str, priority: int, *, is_log: bool = False) -> None:
   assert priority is not None, "send queue priority must be specified"
-  send_queue.put_nowait((priority, next(send_seq), data)) # tie-break with a monotonic counter
+  send_queue.put_nowait((priority, next(send_seq), data, is_log)) # tie-break with a monotonic counter
 
 
 def strip_zst_extension(fn: str) -> str:
@@ -190,7 +192,7 @@ class UploadQueueCache:
     try:
       with UploadQueueCache.lock:  # so an older snapshot can't overwrite a newer one
         # in-flight uploads too, the session can be killed at any time
-        items = [{**item, "current": False, "progress": 0} for item in listUploadQueue()]
+        items = [{**item, "current": False, "progress": 0} for item in _upload_queue_items()]
         Params().put("AthenadUploadQueue", items, block=True)
     except Exception:
       cloudlog.exception("athena.UploadQueueCache.cache.exception")
@@ -254,13 +256,19 @@ def run_session(ws_uri: str, dongle_id: str, retries: int) -> None:
 
 
 def jsonrpc_handler(end_event: threading.Event) -> None:
+  params = Params()
   while not end_event.is_set():
     try:
       data = recv_queue.get(timeout=1)
       msg = loads(data)
       if is_call(msg):
         cloudlog.event("athena.jsonrpc_handler.call_method", data=data)
-        send_queue_push(handle(msg, dispatcher), SEND_PRIORITY_HIGH)
+        # Mark the entire response, including metadata, for a second check before each frame.
+        protected = msg["method"] in UPLOAD_METHODS
+        if protected and not params.get_bool("UploadLogs"):
+          send_queue_push(dumps_error(msg.get("id"), "Log uploads are disabled"), SEND_PRIORITY_HIGH)
+          continue
+        send_queue_push(handle(msg, dispatcher), SEND_PRIORITY_HIGH, is_log=protected)
       elif is_response(msg):
         log_recv_queue.put_nowait(data)
       else:
@@ -308,6 +316,7 @@ def cb(sm, item, tid, sz: int, cur: int) -> None:
 
 def upload_handler(end_event: threading.Event) -> None:
   sm = messaging.SubMaster(['deviceState'])
+  params = Params()
   tid = threading.get_ident()
 
   while not end_event.is_set():
@@ -323,6 +332,11 @@ def upload_handler(end_event: threading.Event) -> None:
         with UploadQueueCache.lock:  # so a cache snapshot never saves it
           cur_upload_items[tid] = None
           cancelled_uploads.remove(item.id)
+        continue
+
+      # A queued request may predate the switch, including requests restored after a reboot.
+      if not params.get_bool("UploadLogs"):
+        finish_upload(tid)
         continue
 
       # Remove item if too old
@@ -356,6 +370,8 @@ def upload_handler(end_event: threading.Event) -> None:
           else:
             cloudlog.event("athena.upload_handler.success", fn=fn, sz=sz, network_type=network_type, metered=metered)
             finish_upload(tid)
+      except UploadDisabled:
+        finish_upload(tid)
       except (requests.exceptions.Timeout, requests.exceptions.ConnectionError, requests.exceptions.SSLError):
         cloudlog.event("athena.upload_handler.timeout", fn=fn, sz=sz, network_type=network_type, metered=metered)
         retry_upload(tid, end_event)
@@ -379,22 +395,14 @@ def _do_upload(upload_item: UploadItem, callback: Callable | None = None) -> req
     path = strip_zst_extension(path)
     compress = True
 
-  stream = None
-  try:
-    stream, content_length = get_upload_stream(path, compress)
-    response = UPLOAD_SESS.put(upload_item.url,
-                               data=CallbackReader(stream, callback, content_length) if callback else stream,
-                               headers={**upload_item.headers, 'Content-Length': str(content_length)},
-                               timeout=30)
-    return response
-  finally:
-    if stream:
-      stream.close()
+  with log_upload_stream(path, compress, Params(), callback) as (stream, content_length):
+    return UPLOAD_SESS.put(upload_item.url, data=stream,
+                           headers={**upload_item.headers, 'Content-Length': str(content_length)}, timeout=30)
 
 
-# security: user should be able to request any message from their car
 @dispatcher.add_method(service=one_of(*SERVICE_LIST), timeout=integer(0, 10_000))
 def getMessage(service: str, timeout: int = 1000) -> dict:
+  require_uploads(Params())
   socket = messaging.sub_sock(service, timeout=timeout)
   try:
     ret = messaging.recv_one(socket)
@@ -441,6 +449,7 @@ def scan_dir(path: str, prefix: str) -> list[str]:
 
 @dispatcher.add_method(prefix=either(one_of(''), regex(DATA_PATH)))
 def listDataDirectory(prefix='') -> list[str]:
+  require_uploads(Params())
   return scan_dir(Paths.log_root(), prefix)
 
 
@@ -618,6 +627,7 @@ class VideoClips:
     return available
 
   def createClip(self, route: str, source_start_time: float, source_end_time: float, clip: dict):
+    require_uploads(Params())
     route_match = re.fullmatch(RE.ROUTE_NAME, route)
     assert route_match is not None, "invalid route"
     route_name = route_match.group("log_id")
@@ -634,6 +644,7 @@ class VideoClips:
       os.replace(temporary_path, self._request_path(filename))
 
   def getClipState(self, route: str | None = None) -> dict:
+    require_uploads(Params())
     route_match = re.search(RE.ROUTE_NAME, route or "")
     requests = self._requests()  # before the disk, so a clip finishing in between isn't missed
     clips = self._on_disk()
@@ -647,6 +658,7 @@ class VideoClips:
     return state
 
   def deleteClip(self, filename: str) -> None:
+    require_uploads(Params())
     assert filename == os.path.basename(filename), "invalid filename"
     with self._locked():
       for path in (self._request_path(filename), os.path.join(self.clip_path, filename)):
@@ -654,6 +666,7 @@ class VideoClips:
           os.unlink(path)  # the worker stops encoding it
 
   def getClipChunk(self, filename: str, offset: int) -> dict:
+    require_uploads(Params())
     assert filename == os.path.basename(filename) and not filename.startswith("."), "invalid filename"
     assert isinstance(offset, int) and offset >= 0, "invalid offset"
     path = os.path.join(self.clip_path, filename)
@@ -688,6 +701,9 @@ def uploadFileToUrl(fn: str, url: str, headers: dict[str, str]) -> UploadFilesTo
 
 @dispatcher.add_method(files_data=list_of(UPLOAD_FILE))
 def uploadFilesToUrls(files_data: list[UploadFileDict]) -> UploadFilesToUrlResponse:
+  if not Params().get_bool("UploadLogs"):
+    return {"enqueued": 0, "items": [], "failed": [str(file["fn"]) for file in files_data]}
+
   files = map(UploadFile.from_dict, files_data)
 
   items: list[UploadItemDict] = []
@@ -700,7 +716,7 @@ def uploadFilesToUrls(files_data: list[UploadFileDict]) -> UploadFilesToUrlRespo
 
     # Skip item if already in queue
     url = file.url.split('?')[0]
-    if any(url == item['url'].split('?')[0] for item in listUploadQueue()):
+    if any(url == item['url'].split('?')[0] for item in _upload_queue_items()):
       continue
 
     item = UploadItem(
@@ -727,14 +743,20 @@ def uploadFilesToUrls(files_data: list[UploadFileDict]) -> UploadFilesToUrlRespo
   return resp
 
 
-@dispatcher.add_method
-def listUploadQueue() -> list[UploadItemDict]:
+def _upload_queue_items() -> list[UploadItemDict]:
   items = list(upload_queue.queue) + list(cur_upload_items.values())
   return [asdict(i) for i in items if (i is not None) and (i.id not in cancelled_uploads)]
 
 
+@dispatcher.add_method
+def listUploadQueue() -> list[UploadItemDict]:
+  require_uploads(Params())
+  return _upload_queue_items()
+
+
 @dispatcher.add_method(upload_id=either(UPLOAD_ID, list_of(UPLOAD_ID)))
 def cancelUpload(upload_id: str | list[str]) -> dict[str, int | str]:
+  require_uploads(Params())
   if not isinstance(upload_id, list):
     upload_id = [upload_id]
 
@@ -763,6 +785,7 @@ def clearNavDestination() -> dict[str, int]:
 def setRouteViewed(route: str) -> dict[str, int | str]:
   # maintain a list of the last 10 routes viewed in connect
   params = Params()
+  require_uploads(params)
 
   r = params.get("AthenadRecentlyViewedRoutes")
   routes = [] if r is None else r.split(",")
@@ -860,6 +883,7 @@ def getNetworkMetered() -> bool:
 def startStream(sdp: str, enabled: bool) -> dict:
   from openpilot.system.webrtc.helpers import StreamRequestBody, post_stream_request, wait_for_webrtcd
   params = Params()
+  require_uploads(params)
   bridge_services_in = []
 
   # stale car params case taken care of by webrtcd being shut off on ignition
@@ -872,12 +896,15 @@ def startStream(sdp: str, enabled: bool) -> dict:
   if params.get_bool("IsOffroad"):
     # manager owns camerad/stream_encoderd/webrtcd; flip the param and let it bring them up.
     # webrtcd clears IsLiveStreaming when the session ends
-    params.put_bool("IsLiveStreaming", True)
+    params.put_bool("IsLiveStreaming", True, block=True)
     # wait for webrtcd end points to wake up
     try:
       wait_for_webrtcd()
-    except TimeoutError:
-      cloudlog.event("athena.startStream.webrtcd_offroad_start_timeout", error=True)
+      require_uploads(params)
+    except (TimeoutError, UploadDisabled) as e:
+      params.put_bool("IsLiveStreaming", False, block=True)
+      if isinstance(e, TimeoutError):
+        cloudlog.event("athena.startStream.webrtcd_offroad_start_timeout", error=True)
       raise
 
   return post_stream_request(StreamRequestBody(sdp, ["wideRoad"], enabled, bridge_services_in, ["carState", "deviceState"]))
@@ -907,10 +934,14 @@ def log_handler(end_event: threading.Event) -> None:
   if PC:
     return
 
+  params = Params()
   log_files = []
   last_scan = 0.
   while not end_event.is_set():
     try:
+      if not params.get_bool("UploadLogs"):
+        end_event.wait(1)
+        continue
       curr_scan = time.monotonic()
       if curr_scan - last_scan > 10:
         log_files = get_logs_to_send_sorted()
@@ -926,7 +957,7 @@ def log_handler(end_event: threading.Event) -> None:
           log_path = os.path.join(Paths.swaglog_root(), log_entry)
           setxattr(log_path, LOG_ATTR_NAME, int.to_bytes(curr_time, 4, sys.byteorder))
           with open(log_path) as f:
-            send_queue_push(dumps_call("forwardLogs", {"logs": f.read()}, request_id=log_entry), SEND_PRIORITY_LOW)
+            send_queue_push(dumps_call("forwardLogs", {"logs": f.read()}, request_id=log_entry), SEND_PRIORITY_LOW, is_log=True)
             curr_log = log_entry
         except OSError:
           pass  # file could be deleted by log rotation
@@ -1032,10 +1063,16 @@ def ws_recv(ws: WebSocket, end_event: threading.Event) -> None:
 
 
 def ws_send(ws: WebSocket, end_event: threading.Event) -> None:
+  params = Params()
   while not end_event.is_set():
     try:
-      _, _, data = send_queue.get(timeout=1)
+      _, _, data, is_log = send_queue.get(timeout=1)
       for i in range(0, len(data), WS_FRAME_SIZE):
+        if is_log and not params.get_bool("UploadLogs"):
+          if i:
+            # A partial WebSocket message cannot be followed by a new message.
+            end_event.set()
+          break
         frame = data[i:i+WS_FRAME_SIZE]
         last = i + WS_FRAME_SIZE >= len(data)
         opcode = ABNF.OPCODE_TEXT if i == 0 else ABNF.OPCODE_CONT

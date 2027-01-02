@@ -959,6 +959,12 @@ msgstr "주행 로그 기록"
 msgid "Save driving data and video on this device. Diagnostic logs are kept separately."
 msgstr "주행 데이터와 영상을 기기에 저장합니다. 진단 로그는 별도로 보관됩니다."
 
+msgid "Log uploads"
+msgstr "로그 업로드"
+
+msgid "Off blocks log and video uploads, remote driving data access and live video. Enabling may upload past logs."
+msgstr "끄면 주행 및 진단 로그와 영상 업로드, 주행 정보 원격 조회, 실시간 영상 공유를 차단합니다. 켜면 이전 기록도 업로드될 수 있습니다."
+
 msgid "Stored driving logs"
 msgstr "저장된 주행 로그"
 

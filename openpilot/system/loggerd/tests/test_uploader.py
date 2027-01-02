@@ -46,6 +46,7 @@ cloudlog.addHandler(log_handler)
 class TestUploader(UploaderTestCase):
   def setup_method(self):
     super().openpilot_setup_method()
+    self.params.put_bool("UploadLogs", True, block=True)
     log_handler.reset()
 
   def start_thread(self):
@@ -75,6 +76,41 @@ class TestUploader(UploaderTestCase):
     keys += [f"{self.seg_format.format(i)}/qlog.zst" for i in seg1]
     keys += [f"{self.seg_format2.format(i)}/qlog.zst" for i in seg2]
     return keys
+
+  def test_upload_switch_covers_drives_and_diagnostics(self, mocker):
+    self.params.remove("UploadLogs")
+    files = [self.make_file_with_data(folder, name) for folder, name in
+             ((self.seg_dir, "qlog"), (self.seg_dir, "qcamera.ts"), ("boot", "bootlog"), ("crash", "crashlog"))]
+    uploader = Uploader("0000000000000000", Paths.log_root())
+    get_url = mocker.patch.object(uploader.api, "get")
+    assert uploader.step(0, metered=False) is None
+    self.params.put_bool("UploadLogs", True, block=True)
+    candidates = list(uploader.list_upload_files(metered=False))
+    assert {fn for _, _, fn in candidates} == set(map(str, files))
+    self.params.put_bool("UploadLogs", False, block=True)
+    assert not list(uploader.list_upload_files(metered=False))
+    for name, key, fn in candidates:
+      assert not uploader.upload(name, key, fn, 0, False)
+    get_url.assert_not_called()
+    self.params.put_bool("UploadLogs", True, block=True)
+    assert list(uploader.list_upload_files(metered=False)) == candidates
+
+  def test_disable_during_transfer(self, mocker):
+    path = self.make_file_with_data(self.seg_dir, "qlog.zst")
+    uploader = Uploader("0000000000000000", Paths.log_root())
+    mocker.patch("openpilot.system.loggerd.uploader.fake_upload", False)
+    chunks = []
+
+    def send(url, data, **kwargs):
+      chunks.append(data.read(10))
+      self.params.put_bool("UploadLogs", False, block=True)
+      chunks.append(data.read(10))
+
+    mocker.patch("openpilot.system.loggerd.uploader.requests.put", side_effect=send)
+    assert uploader.step(0, metered=False) is False
+    assert chunks == [path.read_bytes()[:10]]
+    self.params.put_bool("UploadLogs", True, block=True)
+    assert uploader.next_file_to_upload(metered=False)[2] == str(path)
 
   def test_upload(self):
     self.gen_files(lock=False)

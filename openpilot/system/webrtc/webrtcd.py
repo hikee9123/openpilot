@@ -104,6 +104,8 @@ class StreamSession:
 
   def message_handler(self, message: bytes | str):
     try:
+      if not self.params.get_bool("UploadLogs"):
+        return
       if self.raw and isinstance(message, bytes):
         service = messaging.log_from_bytes(message).which()
         if service in self.incoming_bridge_services:
@@ -162,8 +164,17 @@ class StreamSession:
   async def run_body_session(self):
     await self.stream.wait_for_disconnection()
 
+  async def _watch_uploads(self):
+    # Also close idle and data-only sessions when webrtcd is run outside manager.
+    while self.run_task is not None:
+      if not self.params.get_bool("UploadLogs"):
+        self.run_task.cancel()
+        return
+      await asyncio.sleep(0.1)
+
   async def run(self):
     try:
+      self.background_tasks.append(asyncio.create_task(self._watch_uploads()))
       if self.video_enabled:
         self.params.put("LivestreamRequestKeyframe", True)
 
@@ -244,9 +255,11 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
     return _json_response({"error": "unsupported media type"}, status=415)
 
   stream_dict = state.streams
-  body = StreamRequestBody(**json.loads(raw_body))
-
   async with state.stream_lock:
+    params = Params()
+    if not params.get_bool("UploadLogs"):
+      return _json_response({"error": "Log uploads are disabled"}, status=403)
+    body = StreamRequestBody(**json.loads(raw_body))
     # don't remove existing connection on prewarm request
     enabled = any(s.run_task and not s.run_task.done() and s.video_enabled for s in stream_dict.values())
     if enabled and not body.enabled:
@@ -286,6 +299,10 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
       with cloudlog.ctx(session_id=session.identifier):
         cloudlog.exception("webrtcd.session.answer_exception")
       raise
+    if not params.get_bool("UploadLogs"):
+      await session.stop()
+      stream_dict.pop(session.identifier, None)
+      return _json_response({"error": "Log uploads are disabled"}, status=403)
     session.start()
 
     def remove_finished_session(_: asyncio.Task) -> None:
@@ -307,6 +324,8 @@ async def handle_get_schema(state: ServerState, services_param: str) -> tuple[in
 
 
 async def handle_post_notify(state: ServerState, payload: Any) -> tuple[int, bytes, str]:
+  if not Params().get_bool("UploadLogs"):
+    return _json_response({"error": "Log uploads are disabled"}, status=403)
   for session in list(state.streams.values()):
     try:
       ch = session.stream.get_messaging_channel()
