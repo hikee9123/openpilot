@@ -2,8 +2,8 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from openpilot.selfdrive.ui.custom_params import (button_target_speed, custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
-                                                   update_custom_setting, vehicle_info_lines)
+from openpilot.selfdrive.ui.custom_params import (VehicleInfo, button_target_speed, custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
+                                                   update_custom_setting, vehicle_info)
 
 
 class FakeParams:
@@ -83,15 +83,31 @@ class TestCustomSettings(unittest.TestCase):
     data = SimpleNamespace(supportedCars=["IG"], tpms=tires, leadDistance=22., gapSet=3, breakPos=0.)
     state = SimpleNamespace(carSCustom=data)
     settings = parse_custom_settings('{"tpms":1,"ShowLeadDistance":1,"ShowCruiseGap":1,"ShowVehicleDiagnostics":1}')
-    self.assertEqual(vehicle_info_lines(state, settings), ["TPMS raw FL 35  FR 34", "RL --  RR --", "Lead distance 22 m",
-                                                           "Cruise gap 3", "Brake input 0"])
+    display = vehicle_info(state, settings)
+    self.assertEqual((display.lead, display.gap, display.brake), ("22", "3", "0"))
+    self.assertEqual(display.tires, ("35", "34", "--", "--"))
     data.supportedCars = []
-    self.assertEqual(vehicle_info_lines(state, settings), [])
+    self.assertEqual(vehicle_info(state, settings), VehicleInfo())
+
+  def test_tire_order_and_unavailable_readings(self):
+    tires = SimpleNamespace(fl=36., fr=37., rl=33., rr=34.)
+    data = SimpleNamespace(supportedCars=["IG"], tpms=tires, leadDistance=float("inf"), gapSet=5, breakPos=float("nan"))
+    settings = parse_custom_settings('{"tpms":1,"ShowLeadDistance":1,"ShowCruiseGap":1,"ShowVehicleDiagnostics":1}')
+    display = vehicle_info(SimpleNamespace(carSCustom=data), settings)
+    self.assertEqual(display.tires, ("36", "37", "33", "34"))
+    self.assertEqual((display.lead, display.gap, display.brake), ("--", "--", "--"))
+
+  def test_preview_only_has_placeholders_for_selected_fields(self):
+    display = vehicle_info(None, parse_custom_settings('{"tpms":1,"ShowCruiseGap":1}'))
+    self.assertEqual(display.tires, ("--", "--", "--", "--"))
+    self.assertEqual(display.gap, "--")
+    self.assertIsNone(display.lead)
+    self.assertIsNone(display.brake)
 
   def test_legacy_speed_candidate_setting_does_not_show_preview(self):
     state = SimpleNamespace(carSCustom=SimpleNamespace(supportedCars=["IG"], speedCandidateKph=85))
     settings = parse_custom_settings('{"ShowSpeedCandidate":1}')
-    self.assertEqual(vehicle_info_lines(state, settings), [])
+    self.assertEqual(vehicle_info(state, settings), VehicleInfo())
 
 
 if __name__ == "__main__":

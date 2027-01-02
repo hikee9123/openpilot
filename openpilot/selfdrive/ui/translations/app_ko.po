@@ -971,19 +971,19 @@ msgstr "차량 진단 정보"
 msgid "Show the vehicle brake input value."
 msgstr "차량 브레이크 입력값을 표시합니다."
 
-msgid "Lead distance"
-msgstr "선행 거리"
+msgid "Lead"
+msgstr "앞차"
 
-msgid "Cruise gap"
-msgstr "차간거리"
+msgid "Gap"
+msgstr "차간"
 
-msgid "Brake input"
-msgstr "브레이크 값"
+msgid "Level {}"
+msgstr "{}단계"
 
-msgid "TPMS raw"
-msgstr "타이어 원시값"
+msgid "Brake"
+msgstr "브레이크"
 
-msgid "Target speed"
+msgid "Target"
 msgstr "목표 속도"
 
 msgid "Driving screen preview"

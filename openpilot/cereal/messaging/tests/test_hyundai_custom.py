@@ -13,7 +13,7 @@ from opendbc.car.hyundai.custom.cruisebuttonctrl import CruiseButtonCtrl
 from opendbc.car.hyundai.values import Buttons
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
-from openpilot.selfdrive.ui.custom_params import debug_lines, parse_custom_settings, populate_custom_message, vehicle_info_lines
+from openpilot.selfdrive.ui.custom_params import VehicleInfo, debug_lines, parse_custom_settings, populate_custom_message, vehicle_info
 
 
 class TestHyundaiCustomCompatibility(unittest.TestCase):
@@ -228,7 +228,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     with structs.CarState.from_bytes(ret.to_bytes()) as decoded:
       self.assertEqual(debug_lines(decoded), [(1, "한글 1"), (2, "two"), (3, "3"), (4, "four"), (5, "5"), (6, "six")])
     ret.carSCustom.supportedCars = ["SONATA"]
-    self.assertEqual(vehicle_info_lines(ret, parse_custom_settings('{"ShowDebugMessage":1}')), [])
+    self.assertEqual(vehicle_info(ret, parse_custom_settings('{"ShowDebugMessage":1}')), VehicleInfo())
     trace1.clear()
     trace1.printf6("only six")
     trace1.write_to(ret.carSCustom)

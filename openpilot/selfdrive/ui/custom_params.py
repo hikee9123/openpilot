@@ -1,5 +1,6 @@
 import json
 import math
+from dataclasses import dataclass
 
 
 # 주행 기능의 초기값은 비활성화한다. 밝기와 타임아웃은 기본 동작을 유지한다.
@@ -114,26 +115,39 @@ def button_target_speed(car_state, live, enabled):
   return None
 
 
-def vehicle_info_lines(car_state, settings, translate=lambda text: text):
-  data = car_state.carSCustom
-  if len(data.supportedCars) == 0:
-    return []
+@dataclass(frozen=True)
+class VehicleInfo:
+  # None hides a field. "--" keeps its place when the reading is unavailable.
+  lead: str | None = None
+  gap: str | None = None
+  tires: tuple[str, str, str, str] | None = None
+  brake: str | None = None
 
-  def measured(value, unit):
-    return f"{value:.0f}{unit}" if math.isfinite(value) and value > 0 else "--"
 
-  lines = []
+def vehicle_info(car_state, settings) -> VehicleInfo:
+  """Format selected vehicle readings. Pass None for an offroad preview without live data."""
+  data = car_state.carSCustom if car_state is not None else None
+  if data is not None and not data.supportedCars:
+    return VehicleInfo()
+
+  def measured(value):
+    return f"{value:.0f}" if math.isfinite(value) and value > 0 else "--"
+
+  tires = None
   if settings["tpms"]:
-    p = data.tpms
-    lines.append(f"{translate('TPMS raw')} FL {measured(p.fl, '')}  FR {measured(p.fr, '')}")
-    lines.append(f"RL {measured(p.rl, '')}  RR {measured(p.rr, '')}")
+    if data is None:
+      tires = ("--", "--", "--", "--")
+    else:
+      p = data.tpms
+      tires = (measured(p.fl), measured(p.fr), measured(p.rl), measured(p.rr))
+  lead = gap = brake = None
   if settings["ShowLeadDistance"]:
-    lines.append(translate("Lead distance") + " " + measured(data.leadDistance, " m"))
+    lead = measured(data.leadDistance) if data is not None else "--"
   if settings["ShowCruiseGap"]:
-    lines.append(translate("Cruise gap") + " " + (str(data.gapSet) if 1 <= data.gapSet <= 4 else "--"))
+    gap = str(data.gapSet) if data is not None and 1 <= data.gapSet <= 4 else "--"
   if settings["ShowVehicleDiagnostics"]:
-    lines.append(translate("Brake input") + " " + (f"{data.breakPos:.0f}" if math.isfinite(data.breakPos) else "--"))
-  return lines
+    brake = f"{data.breakPos:.0f}" if data is not None and math.isfinite(data.breakPos) else "--"
+  return VehicleInfo(lead, gap, tires, brake)
 
 
 def debug_lines(car_state) -> list[tuple[int, str]]:
