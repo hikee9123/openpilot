@@ -133,6 +133,10 @@ def vehicle_info_lines(car_state, settings, translate=lambda text: text):
     lines.append(translate("Cruise gap") + " " + (str(data.gapSet) if 1 <= data.gapSet <= 4 else "--"))
   if settings["ShowVehicleDiagnostics"]:
     lines.append(translate("Brake input") + " " + (f"{data.breakPos:.0f}" if math.isfinite(data.breakPos) else "--"))
-  if settings["ShowDebugMessage"]:
-    lines.extend(text for text in (data.alertTextMsg1, data.alertTextMsg2, data.alertTextMsg3) if text)
   return lines
+
+
+def debug_lines(car_state) -> list[tuple[int, str]]:
+  data = car_state.carSCustom
+  messages = (data.alertTextMsg1, data.alertTextMsg2, data.alertTextMsg3, data.alertTextMsg4, data.alertTextMsg5, data.alertTextMsg6)
+  return [(slot, text) for slot, text in enumerate(messages, 1) if text]

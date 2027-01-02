@@ -80,7 +80,9 @@ class CarState(CarStateBase):
     cp_cam = can_parsers[Bus.cam]
 
     if self.CP.flags & HyundaiFlags.CANFD:
-      return self.update_canfd(can_parsers)
+      ret = self.update_canfd(can_parsers)
+      self.customCS.send_canfd_trace(ret)
+      return ret
 
     ret = structs.CarState()
     cp_cruise = cp_cam if self.CP.flags & HyundaiFlags.CAMERA_SCC else cp

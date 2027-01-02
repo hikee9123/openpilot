@@ -3,10 +3,11 @@ import math
 import time
 
 from opendbc.car import structs as car
+from opendbc.custom import loger as trace1
 from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
 from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.hyundai.values import Buttons
+from opendbc.car.hyundai.values import Buttons, HyundaiFlags
 
 
 class CarStateCustom:
@@ -32,7 +33,8 @@ class CarStateCustom:
 
     from openpilot.cereal import log, messaging
 
-    self.sm = messaging.SubMaster(['longitudinalPlan', 'modelV2', 'pandaStates', 'uICustom'], ignore_avg_freq=['uICustom'])
+    services = ['uICustom'] if CP.flags & HyundaiFlags.CANFD else ['longitudinalPlan', 'modelV2', 'pandaStates', 'uICustom']
+    self.sm = messaging.SubMaster(services, ignore_avg_freq=['uICustom'])
     self.cars = [str(CP.carFingerprint)] if CP.carFingerprint else []
     self.speed_candidate = SpeedCandidate()
     self.speed_candidate_kph = 0
@@ -185,8 +187,16 @@ class CarStateCustom:
   # ----------------------------
   # SubMaster ingestion
   # ----------------------------
+  def _ui_settings_live(self) -> bool:
+    return self.sm.valid['uICustom'] and 0 <= time.monotonic() - self.sm.recv_time['uICustom'] < 3.0
+
+  def send_canfd_trace(self, ret):
+    # CAN FD bypasses the classic CAN controller. Only forward explicit traces.
+    self.sm.update(0)
+    if self._ui_settings_live() and self.sm['uICustom'].userInterface.showDebugMessage == 1:
+      trace1.write_to(ret.carSCustom)
+
   def _update_from_submaster(self):
-    """SubMaster에서 보조 신호 갱신. sm.update(0)는 여기서만 호출합니다."""
     self.sm.update(0)
 
     speeds = self.sm['longitudinalPlan'].speeds
@@ -195,7 +205,7 @@ class CarStateCustom:
     self.speed_plan_kph = float(speeds[-1]) * CV.MS_TO_KPH if self.speed_plan_valid else 0.0
 
     # uICustom is an on-demand service. An old sample must not keep controls active.
-    if not self.sm.valid['uICustom'] or not 0 <= time.monotonic() - self.sm.recv_time['uICustom'] < 3.0:
+    if not self._ui_settings_live():
       self._reset_ui_settings()
     elif self.sm.updated['uICustom']:
       msg = self.sm['uICustom']
@@ -511,11 +521,13 @@ class CarStateCustom:
       carSCustom.touched += 1
 
     if self.menu_debug:
-      carSCustom.alertTextMsg1 = f"MD={self.control_mode} CA={self.controlsAllowed} CB={int(self._cencel_button)}"
-      carSCustom.alertTextMsg2 = f"SA={self.steeringAngle:.2f} ACC={int(self.mainMode_ACC)}"
       ignition = self._vl(cp, "E_EMS11", "IG_Reactive_Stat", 0)
       limit = self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0)
-      carSCustom.alertTextMsg3 = f"IG={ignition:.0f} CL={limit:.0f}"
+      trace1.write_to(carSCustom, (
+        f"MD={self.control_mode} CA={self.controlsAllowed} CB={int(self._cencel_button)}",
+        f"SA={self.steeringAngle:.2f} ACC={int(self.mainMode_ACC)}",
+        f"IG={ignition:.0f} CL={limit:.0f}",
+      ))
 
   # ----------------------------
   # Public API

@@ -155,7 +155,7 @@ OPTION_GROUPS = (
     Option("ParamBrightness", tr_noop("Custom brightness adjustment"), tr_noop("Adjust automatic screen brightness.")),
     Option("ParamAutoScreenOff", tr_noop("Custom screen timeout"), tr_noop("Screen timeout while ignition is off.")),
     Option("ShowCarTracking", tr_noop("Custom vehicle tracking"), tr_noop("Show lead vehicles with stock longitudinal control.")),
-    Option("ShowDebugMessage", tr_noop("Custom debug messages"), tr_noop("Show custom diagnostic messages.")),
+    Option("ShowDebugMessage", tr_noop("Custom debug messages"), tr_noop("Show up to six trace lines in a separate box on the driving screen.")),
     Option("ShowSystemInfo", tr_noop("Custom system information"), tr_noop("Show CPU and memory usage.")),
   )),
   (tr_noop("Custom Vehicle"), (

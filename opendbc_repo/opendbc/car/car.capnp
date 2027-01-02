@@ -245,6 +245,9 @@ struct CarState {
     speedCandidateKph @10 :Int16; # 0이면 표시할 후보 없음
     buttonTargetKph @11 :Float32;
     buttonTargetValid @12 :Bool;
+    alertTextMsg4 @13 :Text;
+    alertTextMsg5 @14 :Text;
+    alertTextMsg6 @15 :Text;
 
     struct Tpms {
       unit @0 :Int16;

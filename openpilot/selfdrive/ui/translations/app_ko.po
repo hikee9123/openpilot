@@ -938,8 +938,8 @@ msgstr "순정 종방향 제어에서도 선행 차량 표시를 사용합니다
 msgid "Custom debug messages"
 msgstr "디버그 메시지"
 
-msgid "Show custom diagnostic messages."
-msgstr "커스텀 진단 메시지를 표시합니다."
+msgid "Show up to six trace lines in a separate box on the driving screen."
+msgstr "주행 화면의 별도 박스에 디버그 메시지를 최대 6개까지 표시합니다."
 
 msgid "Custom system information"
 msgstr "시스템 정보 표시"

@@ -6,13 +6,14 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 from opendbc.car import structs
+from opendbc.custom import loger as trace1
 from opendbc.car.hyundai.custom.carstate import CarStateCustom
 from opendbc.car.hyundai.custom.carcontroller import CarControllerCustom
 from opendbc.car.hyundai.custom.cruisebuttonctrl import CruiseButtonCtrl
 from opendbc.car.hyundai.values import Buttons
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
-from openpilot.selfdrive.ui.custom_params import parse_custom_settings, populate_custom_message
+from openpilot.selfdrive.ui.custom_params import debug_lines, parse_custom_settings, populate_custom_message, vehicle_info_lines
 
 
 class TestHyundaiCustomCompatibility(unittest.TestCase):
@@ -198,3 +199,74 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     self.assertTrue(ret.carSCustom.alertTextMsg1)
     self.assertTrue(ret.carSCustom.alertTextMsg2)
     self.assertTrue(ret.carSCustom.alertTextMsg3)
+
+    self.addCleanup(trace1.clear)
+    trace1.printf1("override")
+    trace1.printf4("four")
+    trace1.printf6("six")
+    state._send_debug(ret, SimpleNamespace(vl={}))
+    self.assertEqual(ret.carSCustom.alertTextMsg1, "override")
+    self.assertEqual(ret.carSCustom.alertTextMsg4, "four")
+    self.assertEqual(ret.carSCustom.alertTextMsg6, "six")
+    self.assertEqual(ret.carSCustom.alertTextMsg5, "")
+    state.menu_debug = False
+    disabled = structs.CarState.new_message()
+    state._send_debug(disabled, SimpleNamespace(vl={}))
+    self.assertEqual(debug_lines(disabled), [])
+
+  def test_six_trace_slots_round_trip_separately_from_vehicle_info(self):
+    self.addCleanup(trace1.clear)
+    trace1.printf1("old")
+    trace1.printf1("한글 1")
+    trace1.printf2("two")
+    trace1.printf3("3")
+    trace1.printf4("four")
+    trace1.printf5("5")
+    trace1.printf6("six")
+    ret = structs.CarState.new_message()
+    trace1.write_to(ret.carSCustom)
+    with structs.CarState.from_bytes(ret.to_bytes()) as decoded:
+      self.assertEqual(debug_lines(decoded), [(1, "한글 1"), (2, "two"), (3, "3"), (4, "four"), (5, "5"), (6, "six")])
+    ret.carSCustom.supportedCars = ["SONATA"]
+    self.assertEqual(vehicle_info_lines(ret, parse_custom_settings('{"ShowDebugMessage":1}')), [])
+    trace1.clear()
+    trace1.printf6("only six")
+    trace1.write_to(ret.carSCustom)
+    self.assertEqual(debug_lines(ret), [(6, "only six")])
+    trace1.printf6("")
+    trace1.write_to(ret.carSCustom)
+    self.assertEqual(debug_lines(ret), [])
+
+  def test_trace_line_is_bounded_and_can_restore_default(self):
+    self.addCleanup(trace1.clear)
+    ret = structs.CarState.new_message()
+    trace1.printf1("")
+    trace1.printf2("first\nsecond\x00")
+    trace1.printf3("x" * 300)
+    trace1.write_to(ret.carSCustom, ("default", "", ""))
+    self.assertEqual(debug_lines(ret), [(2, "first second"), (3, "x" * 256)])
+    trace1.printf1(None)
+    trace1.write_to(ret.carSCustom, ("default", "", ""))
+    self.assertEqual(ret.carSCustom.alertTextMsg1, "default")
+
+  def test_canfd_trace_requires_live_enabled_settings(self):
+    self.addCleanup(trace1.clear)
+    state = object.__new__(CarStateCustom)
+    sm = state.sm = MagicMock()
+    sm.valid = {"uICustom": True}
+    sm.recv_time = {"uICustom": time.monotonic()}
+    sm.__getitem__.return_value.userInterface.showDebugMessage = 1
+    trace1.printf6("CAN FD")
+    ret = structs.CarState.new_message()
+    state.send_canfd_trace(ret)
+    self.assertEqual(debug_lines(ret), [(6, "CAN FD")])
+    self.assertFalse(ret.carSCustom.supportedCars)
+    sm.recv_time["uICustom"] -= 4
+    ret = structs.CarState.new_message()
+    state.send_canfd_trace(ret)
+    self.assertEqual(debug_lines(ret), [])
+    sm.recv_time["uICustom"] = time.monotonic()
+    sm.__getitem__.return_value.userInterface.showDebugMessage = 0
+    trace1.printf1("disabled")
+    state.send_canfd_trace(ret)
+    self.assertEqual(debug_lines(ret), [])
