@@ -19,6 +19,9 @@ openpilot/common/hardware/comma/agnos20/updater filter=lfs diff=lfs merge=lfs -t
 # Upstream stores the QR fixtures as ordinary Git blobs.
 openpilot/common/tests/fixtures/qrcode_*.npz -filter -diff -merge -text
 
+# The device's upstream LFS server does not host this extended Korean subset.
+openpilot/selfdrive/assets/fonts/NotoSansCJKkr-Regular.otf -filter -diff -merge -text
+
 # Keep the imported trees independent of openpilot's LFS patterns.
 msgq_repo/** !filter !diff !merge text=auto eol=lf
 opendbc_repo/** !filter !diff !merge text=auto eol=lf
