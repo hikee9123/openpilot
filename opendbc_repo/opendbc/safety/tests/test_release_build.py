@@ -44,6 +44,25 @@ int main(void) {
     assert(safety_a.setup.hyundai_ev_gas_signal == ((params[i] & 1U) != 0U));
     assert(safety_a.setup.hyundai_hybrid_gas_signal == ((params[i] & 3U) == 2U));
     assert(safety_a.setup.hyundai_camera_scc == ((params[i] & 8U) != 0U));
+
+    CANPacket_t main_msg = {.addr = 0x420U, .bus = safety_a.setup.hyundai_camera_scc ? 2U : 0U, .data_len_code = 8U};
+    CANPacket_t mdps = {.addr = 0x251U, .bus = 0U, .data_len_code = 8U, .data = {1U, 2U, 255U, 4U, 5U, 6U, 7U, 8U}};
+    CANPacket_t host_mdps = mdps;
+    host_mdps.bus = 2U;
+    for (unsigned int step = 0U; step < 3U; step++) {
+      const bool main_on = step == 1U;
+      main_msg.data[0] = main_on ? 1U : 0U;
+      assert(safety_rx_hook(&main_msg));
+      const bool stock_mdps = !main_on || (params[i] == 2U);
+      assert(safety_fwd_hook(0, mdps.addr) == (stock_mdps ? 2 : -1));
+      assert(safety_tx_hook(&host_mdps) == !stock_mdps);
+      assert(safety_fwd_hook(2, 0x340) == (main_on ? -1 : 0));
+      if (stock_mdps) {
+        CANPacket_t forwarded = mdps;
+        assert(safety_fwd_transform(&forwarded, 2));
+        assert(memcmp(forwarded.data, mdps.data, 8U) == 0);
+      }
+    }
   }
   assert(set_safety_hooks(65535U, 0U) == -1);
   assert(set_safety_hooks(24U, 2U) == 0);
@@ -94,6 +113,7 @@ int main(void) {
   assert(safety_fwd_hook(2, hda.addr) == 0);
   safety_a.state.relay_malfunction = true;
   safety_b.state.relay_malfunction = true;
+  assert(safety_fwd_hook(0, 0x251) == -1);
   assert(safety_fwd_hook(2, hda.addr) == -1);
   assert(memcmp(hda.data, original, sizeof(original)) == 0);
 
