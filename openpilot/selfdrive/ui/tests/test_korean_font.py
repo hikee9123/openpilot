@@ -15,7 +15,7 @@ class TestKoreanFont(unittest.TestCase):
                 for char in text if not char.isspace()}
     self.assertTrue(any("가" <= c <= "힣" for c in required), "한국어 번역을 읽을 수 없습니다.")
 
-    with TTFont(ui.parent / "assets/fonts/NotoSansKR-Regular.otf") as font:
+    with TTFont(ui.parent / "assets/fonts/unifont.otf") as font:
       cmap = font.getBestCmap()
       missing = sorted(char for char in required if cmap.get(ord(char), ".notdef") == ".notdef")
     self.assertFalse(missing, "한국어 폰트에 없는 문자 " + " ".join(f"{c}(U+{ord(c):04X})" for c in missing))

@@ -69,9 +69,9 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
+UNIFONT_LANGUAGES = {"ko"}
 NOTO_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
-  "ko": "NotoSansKR-Regular.otf",
   "th": "NotoSansThai-Regular.ttf",
   "zh-CHS": "NotoSansCJKsc-Regular.otf",
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
@@ -104,7 +104,7 @@ class TextAlignmentVertical(IntEnum):
 
 
 def font_fallback(font: rl.Font) -> rl.Font:
-  """Use a Noto fallback for languages not covered by Inter."""
+  """Use the selected language's fallback font when Inter lacks coverage."""
   if multilang.requires_font_fallback():
     return gui_app.fallback_font()
   return font
@@ -665,6 +665,8 @@ class GuiApplication:
 
   def fallback_font(self) -> rl.Font:
     language = multilang.language
+    if language in UNIFONT_LANGUAGES:
+      return self.font(FontWeight.UNIFONT)
     if language not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
@@ -689,7 +691,9 @@ class GuiApplication:
     unifont_chars = set(base_chars)
     for language, code in multilang.languages.items():
       unifont_chars.update(language)
-      if code not in FONT_FALLBACK_LANGUAGES:
+      if code in UNIFONT_LANGUAGES:
+        unifont_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
+      elif code not in FONT_FALLBACK_LANGUAGES:
         base_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
 
     self._font_chars = base_chars
