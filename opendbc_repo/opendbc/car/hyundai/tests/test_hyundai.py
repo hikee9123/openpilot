@@ -190,14 +190,40 @@ class TestHyundaiFingerprint(unittest.TestCase):
     controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
     cc = structs.CarControl()
     cs = SimpleNamespace(lkas11=defaultdict(int), out=structs.CarState(), customCS=None)
-    for main, camera, expected in [(False, None, 0), (False, 13, 14), (False, 14, 15),
+    for main, camera, expected in [(False, None, None), (False, 13, None), (False, 14, None),
                                    (True, 15, 0), (True, None, 1), (True, 2, 2), (True, 2, 3),
-                                   (False, 8, 9), (True, 9, 10)]:
+                                   (False, 8, None), (True, 9, 10)]:
       cs.out.cruiseState.available = main
       cs.lkas11_counter = camera
       msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
-      assert msgs[0][0] == 0x340 and msgs[0][1][4] >> 4 == expected
+      lkas = [data for addr, data, bus in msgs if addr == 0x340 and bus == 0]
+      if expected is None:
+        assert not lkas
+      else:
+        assert len(lkas) == 1 and lkas[0][4] >> 4 == expected
+        assert lkas[0][7] & 7 == 1  # MAIN ON, 제어 해제 시 흰색 표시
       controller.frame += 1
+
+  @patch("opendbc.car.hyundai.custom.interface.Params")
+  def test_ig_main_off_stock_lkas_display(self, params):
+    params.return_value.get_bool.return_value = False
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0].update({0x420: 8, 0x421: 8})
+    fingerprint[2][0x485] = 4
+    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
+    cc = structs.CarControl()
+    cs = SimpleNamespace(lkas11=defaultdict(int), lkas11_counter=7, out=structs.CarState(), customCS=None)
+    cs.out.cruiseState.available = False
+    for model in (CarParams.SafetyModel.hyundaiCommunity, CarParams.SafetyModel.hyundai):
+      cp.safetyConfigs[0].safetyModel = model
+      controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
+      # 순정 대기, 소등, 경고 모두 동일한 경로로 전달한다. 일반 현대 모드는 기존 송신을 유지한다.
+      for icon, warning in ((1, 0), (0, 0), (4, 4)):
+        cs.lkas11.update(CF_Lkas_FcwOpt_USM=icon, CF_Lkas_SysWarning=warning)
+        msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
+        self.assertEqual(sum(addr == 0x340 for addr, _, _ in msgs), int(model == CarParams.SafetyModel.hyundai))
+        self.assertEqual(cs.lkas11["CF_Lkas_FcwOpt_USM"], icon)
+        self.assertEqual(cs.lkas11["CF_Lkas_SysWarning"], warning)
 
   def test_feature_detection(self):
     # LKA steering

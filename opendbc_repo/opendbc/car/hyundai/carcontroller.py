@@ -134,25 +134,26 @@ class CarController(CarControllerBase):
   def create_can_msgs(self, apply_steer_req, apply_torque, torque_fault, set_speed_in_units, accel, stopping, hud_control, actuators, CS, CC):
     can_sends = []
 
-    # HUD messages
-    sys_warning, sys_state, left_lane_warning, right_lane_warning = process_hud_alert(CC.enabled, self.car_fingerprint,
-                                                                                      hud_control)
-
     counter = self.frame
-    if self.customCC is not None and not self.CP.openpilotLongitudinalControl:
-      # During stock forwarding, prepare the next camera count even before MAIN rises.
-      # Once transmitting, advance once per send despite missing or batched camera samples.
-      if CS.lkas11_counter is not None and (not CS.out.cruiseState.available or self.lkas11_counter is None):
+    community_scc = self.customCC is not None and not self.CP.openpilotLongitudinalControl
+    stock_lkas = community_scc and not CS.out.cruiseState.available
+    if community_scc:
+      # MAIN OFF에서도 순정 카운터를 추적해 MAIN ON 전환 시 연속성을 유지한다.
+      if CS.lkas11_counter is not None and (stock_lkas or self.lkas11_counter is None):
         self.lkas11_counter = (CS.lkas11_counter + 1) % 16
       elif self.lkas11_counter is not None:
         self.lkas11_counter = (self.lkas11_counter + 1) % 16
       if self.lkas11_counter is not None:
         counter = self.lkas11_counter
 
-    can_sends.append(hyundaican.create_lkas11(self.packer, counter, self.CP, apply_torque, apply_steer_req,
-                                              torque_fault, CS.lkas11, sys_warning, sys_state, CC.enabled,
-                                              hud_control.leftLaneVisible, hud_control.rightLaneVisible,
-                                              left_lane_warning, right_lane_warning))
+    # IG HEV Community의 MAIN OFF에서는 Panda가 카메라 LKAS11을 그대로 전달한다.
+    # 흰색 대기 표시와 소등·경고를 순정에 맡기고 호스트 대체 프레임을 만들지 않는다.
+    if not stock_lkas:
+      sys_warning, sys_state, left_lane_warning, right_lane_warning = process_hud_alert(CC.enabled, self.car_fingerprint, hud_control)
+      can_sends.append(hyundaican.create_lkas11(self.packer, counter, self.CP, apply_torque, apply_steer_req,
+                                               torque_fault, CS.lkas11, sys_warning, sys_state, CC.enabled,
+                                               hud_control.leftLaneVisible, hud_control.rightLaneVisible,
+                                               left_lane_warning, right_lane_warning))
 
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
