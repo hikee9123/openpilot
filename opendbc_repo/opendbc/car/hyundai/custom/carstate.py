@@ -614,7 +614,6 @@ class CarStateCustom:
 
     # 원본 프레임 보관
     self.lfahda = copy.copy(self._safe_vl_map(cp_cam, "LFAHDA_MFC"))
-    self.mdps12 = copy.copy(self._safe_vl_map(cp, "MDPS12"))
 
     # 기타 값 갱신
     self._update_vehicle_general_states(ret, cp, cp_cam)
