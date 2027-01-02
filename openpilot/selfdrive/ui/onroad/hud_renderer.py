@@ -50,9 +50,9 @@ COLORS = Colors()
 
 
 class HudRenderer(Widget):
-  def __init__(self):
+  def __init__(self, *, preview: bool = False):
     super().__init__()
-    """Initialize the HUD renderer."""
+    self._preview = preview
     self.is_cruise_set: bool = False
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
@@ -65,6 +65,9 @@ class HudRenderer(Widget):
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
+    if self._preview:
+      # Keep the initial 0 speed and unset MAX, even if the last drive is still in SubMaster.
+      return
     sm = ui_state.sm
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False

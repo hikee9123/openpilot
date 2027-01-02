@@ -23,6 +23,12 @@ def can_edit() -> bool:
   return not ui_state.started and not ui_state.ignition and ui_state.params.get_bool("IsOffroad")
 
 
+def open_road_preview():
+  if can_edit():
+    from openpilot.selfdrive.ui.onroad.road_preview import show_preview
+    show_preview()
+
+
 def set_preference(key: str, enabled: bool) -> bool:
   if key not in PREFERENCES:
     raise KeyError(key)
@@ -140,6 +146,7 @@ class Option(NamedTuple):
     return f"{value} km/h"
 
 
+DISPLAY_GROUP = tr_noop("Custom Display")
 OPTION_GROUPS = (
   (tr_noop("Custom Cruise"), (
     Option("ParamCruiseMode", tr_noop("Custom cruise control mode"),
@@ -151,7 +158,7 @@ OPTION_GROUPS = (
            tr_noop("Request engagement above this speed when the accelerator and other conditions are met."), 5),
     Option("ParamAutoLaneChange", tr_noop("Custom lane change delay"), tr_noop("Set the delay after using the turn signal."), 50),
   )),
-  (tr_noop("Custom Display"), (
+  (DISPLAY_GROUP, (
     Option("ParamBrightness", tr_noop("Custom brightness adjustment"), tr_noop("Adjust automatic screen brightness.")),
     Option("ParamAutoScreenOff", tr_noop("Custom screen timeout"), tr_noop("Screen timeout while ignition is off.")),
     Option("ShowCarTracking", tr_noop("Custom vehicle tracking"), tr_noop("Show lead vehicles with stock longitudinal control.")),

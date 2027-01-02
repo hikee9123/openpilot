@@ -8,23 +8,31 @@ from openpilot.system.ui.widgets.label import gui_label
 
 
 class CustomDebugBox(Widget):
+  def __init__(self, *, preview: bool = False):
+    super().__init__()
+    self._preview = preview
+
   def _render(self, rect: rl.Rectangle):
     if not ui_state.custom_settings["ShowDebugMessage"]:
       return
 
-    sm = ui_state.sm
-    if not ui_state.received_since_started("carState") or not sm.all_checks(["carState"]):
-      return
-    lines = debug_lines(sm["carState"])
+    if self._preview:
+      lines = [(i, f"TEST {i}") for i in range(1, 7)]
+    else:
+      sm = ui_state.sm
+      if not ui_state.received_since_started("carState") or not sm.all_checks(["carState"]):
+        return
+      lines = debug_lines(sm["carState"])
     if not lines:
       return
 
     # Leave the right column to vehicle info and the lower edge to the torque bar.
     compact = rect.height < 480
     if compact:
-      x, y = rect.x + 8, rect.y + 12
-      width = min(206, rect.width * 0.52 - 50)
-      pad, row, index_width, font = 6, 19, 17, 14
+      x, y = rect.x + 8, rect.y + (90 if self._preview else 12)
+      width = 137 if self._preview else min(206, rect.width * 0.52 - 50)
+      pad, index_width = 6, 17
+      row, font = (17, 13) if self._preview else (19, 14)
     else:
       x, y = rect.x + 30, rect.y + 330
       width = min(650, rect.width * 0.44)

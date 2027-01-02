@@ -8,6 +8,7 @@ from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer, get_aler
 from openpilot.selfdrive.ui.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.custom_debug_box import CustomDebugBox
+from openpilot.selfdrive.ui.onroad.preview_state import PreviewState
 from openpilot.selfdrive.ui.onroad.custom_vehicle_info import CustomVehicleInfo
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer
 from openpilot.selfdrive.ui.onroad.cameraview import CameraView
@@ -33,8 +34,10 @@ INF_POINT = np.array([1000.0, 0.0, 0.0])
 
 
 class AugmentedRoadView(CameraView):
-  def __init__(self, stream_type: VisionStreamType = VisionStreamType.VISION_STREAM_NARROW_ROAD):
+  def __init__(self, stream_type: VisionStreamType = VisionStreamType.VISION_STREAM_NARROW_ROAD,
+               *, preview: PreviewState | None = None):
     super().__init__("camerad", stream_type)
+    self._preview = preview
     self._set_placeholder_color(BORDER_COLORS[UIStatus.DISENGAGED])
 
     self.device_camera: DeviceCameraConfig | None = None
@@ -46,18 +49,18 @@ class AugmentedRoadView(CameraView):
     self._content_rect = rl.Rectangle()
 
     self.model_renderer = ModelRenderer()
-    self._hud_renderer = HudRenderer()
-    self._custom_vehicle_info = CustomVehicleInfo()
-    self._debug_box = CustomDebugBox()
+    self._hud_renderer = HudRenderer(preview=preview is not None)
+    self._custom_vehicle_info = CustomVehicleInfo(preview=preview is not None)
+    self._debug_box = CustomDebugBox(preview=preview is not None)
     self.alert_renderer = AlertRenderer()
-    self.driver_state_renderer = DriverStateRenderer()
+    self.driver_state_renderer = DriverStateRenderer(preview=preview)
 
   def _render(self, rect):
-    # Only render when system is started to avoid invalid data access
-    if not ui_state.started:
+    if not ui_state.started and self._preview is None:
       return
 
-    self._switch_stream_if_needed(ui_state.sm)
+    if self._preview is None:
+      self._switch_stream_if_needed(ui_state.sm)
 
     # Update calibration before rendering
     self._update_calibration()
@@ -83,12 +86,14 @@ class AugmentedRoadView(CameraView):
     super()._render(self._content_rect)
 
     # Draw all UI overlays
-    self.model_renderer.render(self._content_rect)
+    if self._preview is None or (self.frame and self._preview.model_ready(ui_state.sm)):
+      self.model_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
-    if get_alert(ui_state.sm) is None:
+    if self._preview is not None or get_alert(ui_state.sm) is None:
       self._custom_vehicle_info.render(self._content_rect)
       self._debug_box.render(self._content_rect)
-    self.alert_renderer.render(self._content_rect)
+    if self._preview is None:
+      self.alert_renderer.render(self._content_rect)
     self.driver_state_renderer.render(self._content_rect)
 
     # Custom UI extension point - add custom overlays here

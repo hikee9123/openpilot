@@ -2,9 +2,10 @@ import raylib_nb as rl
 import math
 from openpilot.cereal import log
 from openpilot.common.filter_simple import FirstOrderFilter
-from openpilot.selfdrive.monitoring.policy import DRIVER_MONITOR_SETTINGS
+from openpilot.selfdrive.monitoring.policy import DRIVER_MONITOR_SETTINGS, face_orientation_from_model
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.onroad.preview_state import PreviewState
 from openpilot.selfdrive.ui.mici.onroad import glow_highlight_texture
 from openpilot.selfdrive.ui.mici.onroad.status import lerp_color
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -25,8 +26,9 @@ class DriverStateRenderer(Widget):
   BASE_SIZE = 60
   AWARENESS_UNFULL_PERCENT = 95  # ~0.5s
 
-  def __init__(self, inset: bool = False, background: bool = True):
+  def __init__(self, inset: bool = False, background: bool = True, *, preview: PreviewState | None = None):
     super().__init__()
+    self._preview = preview
     self._background = background
     self.set_rect(rl.Rectangle(0, 0, self.BASE_SIZE, self.BASE_SIZE))
     self._inset = inset
@@ -85,6 +87,8 @@ class DriverStateRenderer(Widget):
 
   @property
   def should_draw(self):
+    if self._preview is not None:
+      return self._should_draw
     # dimmed doesn't need driver data, so it also shows offroad
     return (self._should_draw and (self._show_under_alerts or ui_state.sm["selfdriveState"].alertSize == AlertSize.none) and
             (self._dimmed > 0 or ui_state.received_since_started("driverStateV2")))
@@ -136,6 +140,18 @@ class DriverStateRenderer(Widget):
 
   def get_driver_data(self):
     sm = ui_state.sm
+
+    if self._preview is not None:
+      data = self._preview.driver(sm)
+      self._is_rhd = self._preview.is_rhd
+      self._is_active = self._face_detected = data is not None
+      if data is None:
+        self._face_pitch = self._face_yaw = 0.
+      else:
+        pitch, yaw = face_orientation_from_model(data.faceOrientation, data.facePosition, (0., 0., 0.))
+        self._face_pitch = pitch + math.radians(10)
+        self._face_yaw = (yaw - NATURAL_YAW) * (1 if self._is_rhd else -1)
+      return data
 
     dm_state = sm["driverMonitoringState"]
     self._is_active = sm.valid["driverMonitoringState"] and dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision

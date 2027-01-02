@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.mici.onroad.driver_state import DriverStateRenderer
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.onroad.custom_debug_box import CustomDebugBox
+from openpilot.selfdrive.ui.onroad.preview_state import PreviewState
 from openpilot.selfdrive.ui.onroad.custom_vehicle_info import CustomVehicleInfo
 from openpilot.selfdrive.ui.mici.onroad.long_indicator import LongIndicator
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
@@ -160,8 +161,10 @@ class BookmarkIcon(Widget):
 
 
 class AugmentedRoadView(CameraView):
-  def __init__(self, bookmark_callback=None, stream_type: VisionStreamType = VisionStreamType.VISION_STREAM_NARROW_ROAD):
+  def __init__(self, bookmark_callback=None, stream_type: VisionStreamType = VisionStreamType.VISION_STREAM_NARROW_ROAD,
+               *, preview: PreviewState | None = None):
     super().__init__("camerad", stream_type)
+    self._preview = preview
     self._bookmark_callback = bookmark_callback
     self._set_placeholder_color(rl.BLACK)
 
@@ -179,12 +182,12 @@ class AugmentedRoadView(CameraView):
 
     self._navigation = NavigationPanel()
     self._model_renderer = ModelRenderer()
-    self._hud_renderer = HudRenderer()
-    self._custom_vehicle_info = CustomVehicleInfo()
-    self._debug_box = CustomDebugBox()
+    self._hud_renderer = HudRenderer(preview=preview is not None)
+    self._custom_vehicle_info = CustomVehicleInfo(preview=preview is not None)
+    self._debug_box = CustomDebugBox(preview=preview is not None)
     self._long_indicator = LongIndicator()
     self._alert_renderer = AlertRenderer()
-    self._driver_state_renderer = DriverStateRenderer(background=False)
+    self._driver_state_renderer = DriverStateRenderer(background=False, preview=preview)
     self._status = StatusFade(0.1)
     self._confidence_ball = ConfidenceBall()
     self._offroad_label = UnifiedLabel("start the car", 46, FontWeight.DISPLAY,
@@ -225,7 +228,7 @@ class AugmentedRoadView(CameraView):
 
   def _render(self, rect: rl.Rectangle):
     # Offroad shows the side panel in its disengaged state with text in the camera area
-    if not ui_state.started:
+    if not ui_state.started and self._preview is None:
       rl.draw_rectangle_rec(self.rect, rl.BLACK)
       self._render_offroad_text(rl.Rectangle(self.rect.x + SIDE_PANEL_WIDTH, self.rect.y, self.rect.width - SIDE_PANEL_WIDTH, self.rect.height))
       self._hud_renderer.set_wheel_critical_icon(False)
@@ -233,13 +236,15 @@ class AugmentedRoadView(CameraView):
       self._render_left_panel(False)
       return
 
-    self._switch_stream_if_needed(ui_state.sm)
+    if self._preview is None:
+      self._switch_stream_if_needed(ui_state.sm)
 
     # Update calibration before rendering
     self._update_calibration()
 
-    alert_to_render, not_animating_out = self._alert_renderer.will_render()
-    show_navigation = ui_state.navigation_enabled and ui_state.nav_destination_set and alert_to_render is None
+    preview = self._preview is not None
+    alert_to_render, not_animating_out = (None, True) if preview else self._alert_renderer.will_render()
+    show_navigation = not preview and ui_state.navigation_enabled and ui_state.nav_destination_set and alert_to_render is None
 
     # Create inner content area with border padding. Without navigation, the black side panel is on the left
     side_panel = 0 if show_navigation else SIDE_PANEL_WIDTH
@@ -263,7 +268,8 @@ class AugmentedRoadView(CameraView):
     super()._render(self._content_rect)
 
     # Draw all UI overlays
-    self._model_renderer.render(self._content_rect)
+    if self._preview is None or (self.frame and self._preview.model_ready(ui_state.sm)):
+      self._model_renderer.render(self._content_rect)
 
     # Fade out bottom of overlays for looks
     rl.draw_texture_ex(self._fade_texture, rl.Vector2(self._content_rect.x, self._content_rect.y), 0.0, 1.0, rl.WHITE)
@@ -280,14 +286,16 @@ class AugmentedRoadView(CameraView):
     show_custom = alert_to_render is None and not show_navigation
     if show_custom:
       self._custom_vehicle_info.render(self._content_rect)
-    self._alert_renderer.render(self._content_rect)
+    if not preview:
+      self._alert_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
     # MAX and driving personality temporarily occupy the same corner.
     if show_custom and not (self._hud_renderer.is_cruise_set and self._hud_renderer.drawing_top_icons()):
       self._debug_box.render(self._content_rect)
 
-    self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out))
-    self._confidence_ball.render(self._content_rect)
+    if not preview:
+      self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out))
+      self._confidence_ball.render(self._content_rect)
 
     # Draw fake rounded border
     rl.draw_rectangle_rounded_lines_ex(self._content_rect, 0.2 * 1.02, 10, 50, rl.BLACK)
@@ -302,7 +310,8 @@ class AugmentedRoadView(CameraView):
     if show_navigation:
       self._navigation.render(rl.Rectangle(self._content_rect.x + self._content_rect.width, self.rect.y, PANEL_WIDTH, self.rect.height))
 
-    self._bookmark_icon.render(self.rect)
+    if not preview:
+      self._bookmark_icon.render(self.rect)
 
   def _render_offroad_text(self, rect: rl.Rectangle):
     rect = rl.Rectangle(rect.x + 8, rect.y + 8, rect.width - 16, rect.height - 16)
@@ -325,7 +334,8 @@ class AugmentedRoadView(CameraView):
 
     # Grey out DMoji when disengaged unless AlwaysOnDM is enabled. In the side panel nothing overlaps it, otherwise it hides under the set speed
     self._driver_state_renderer.set_should_draw(not show_navigation or not self._hud_renderer.drawing_top_icons())
-    self._driver_state_renderer.set_dimmed(1.0 if not ui_state.started else 0.0 if ui_state.always_on_dm else self._status.weight(UIStatus.DISENGAGED))
+    dimmed = 1.0 if not ui_state.started else 0.0 if ui_state.always_on_dm else self._status.weight(UIStatus.DISENGAGED)
+    self._driver_state_renderer.set_dimmed(0.0 if self._preview is not None else dimmed)
     self._driver_state_renderer.set_show_under_alerts(not show_navigation)
     # the 52px cone is centered 36px from the top left
     dm_size = self._driver_state_renderer.rect.width
@@ -380,12 +390,13 @@ class AugmentedRoadView(CameraView):
       self.view_from_wide_calib = view_frame_from_device_frame @ wide_from_device @ device_from_calib
 
   def _calc_frame_matrix(self, rect: rl.Rectangle) -> np.ndarray:
+    speed = 0.0 if self._preview is not None else ui_state.sm["carState"].vEgo
     cache_key = (
       ui_state.sm.recv_frame['extrinsicsCalibration'],
       int(self._content_rect.width),
       int(self._content_rect.height),
       self.stream_type,
-      round(ui_state.sm['carState'].vEgo, 1),
+      round(speed, 1),
     )
 
     if cache_key == self._matrix_cache_key and self._cached_matrix is not None:
@@ -399,7 +410,7 @@ class AugmentedRoadView(CameraView):
     if is_wide_camera:
       zoom = 0.7 * 1.5
     else:
-      zoom = np.interp(ui_state.sm['carState'].vEgo, [10, 30], [0.8, 1.0])
+      zoom = np.interp(speed, [10, 30], [0.8, 1.0])
 
     # Calculate transforms for vanishing point
     inf_point = np.array([1000.0, 0.0, 0.0])

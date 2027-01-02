@@ -6,6 +6,7 @@ from openpilot.selfdrive.ui import UI_BORDER_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.onroad.preview_state import PreviewState
 
 AlertSize = log.SelfdriveState.AlertSize
 
@@ -47,8 +48,9 @@ class ArcData:
 
 
 class DriverStateRenderer(Widget):
-  def __init__(self):
+  def __init__(self, *, preview: PreviewState | None = None):
     super().__init__()
+    self._preview = preview
     # Initial state with NumPy arrays
     self.face_kpts_draw = DEFAULT_FACE_KPTS_3D.copy()
     self.is_active = False
@@ -78,8 +80,8 @@ class DriverStateRenderer(Widget):
     self.engaged_color = rl.Color(26, 242, 66, 255)
     self.disengaged_color = rl.Color(139, 139, 139, 255)
 
-    self.set_visible(lambda: (ui_state.sm["selfdriveState"].alertSize == AlertSize.none and
-                              ui_state.received_since_started("driverStateV2")))
+    self.set_visible(lambda: self._preview is not None or (
+      ui_state.sm["selfdriveState"].alertSize == AlertSize.none and ui_state.received_since_started("driverStateV2")))
 
   def _render(self, rect):
     # Set opacity based on active state
@@ -112,19 +114,24 @@ class DriverStateRenderer(Widget):
     if not self.is_visible:
       return
 
-    # Get monitoring state
-    dm_state = sm["driverMonitoringState"]
-    self.is_active = dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision
-    self.is_rhd = dm_state.isRHD
+    if self._preview is not None:
+      data = self._preview.driver(sm)
+      self.is_rhd = self._preview.is_rhd
+      self.is_active = data is not None
+      driver_orient = data.faceOrientation if data is not None else (0., 0., 0.)
+      if data is None:
+        self.driver_pose_vals.fill(0.)
+    else:
+      dm_state = sm["driverMonitoringState"]
+      self.is_active = dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision
+      self.is_rhd = dm_state.isRHD
+      driverstate = sm["driverStateV2"]
+      driver_data = driverstate.rightDriverData if self.is_rhd else driverstate.leftDriverData
+      driver_orient = driver_data.faceOrientation
 
     # Update fade state (smoother transition between active/inactive)
     fade_target = 0.0 if self.is_active else 0.5
     self.dm_fade_state = np.clip(self.dm_fade_state + 0.2 * (fade_target - self.dm_fade_state), 0.0, 1.0)
-
-    # Get driver orientation data from appropriate camera
-    driverstate = sm["driverStateV2"]
-    driver_data = driverstate.rightDriverData if self.is_rhd else driverstate.leftDriverData
-    driver_orient = driver_data.faceOrientation
 
     # Update pose values with scaling and smoothing
     driver_orient = np.array(driver_orient)

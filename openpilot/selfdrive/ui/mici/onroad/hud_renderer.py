@@ -84,9 +84,9 @@ def _draw_text(font: rl.Font, text: str, pos: rl.Vector2, size: int, alpha: floa
 
 
 class HudRenderer(Widget):
-  def __init__(self):
+  def __init__(self, *, preview: bool = False):
     super().__init__()
-    """Initialize the HUD renderer."""
+    self._preview = preview
     self.is_cruise_set: bool = False
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
@@ -140,6 +140,9 @@ class HudRenderer(Widget):
 
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
+    if self._preview:
+      # Keep the initial 0 speed and unset MAX, even if the last drive is still in SubMaster.
+      return
     sm = ui_state.sm
     personality = str(sm['selfdriveState'].personality) if ui_state.received_since_started("selfdriveState") else ''
     if self._personality and personality != self._personality:
@@ -177,6 +180,10 @@ class HudRenderer(Widget):
   def _render(self, rect: rl.Rectangle) -> None:
     """Render HUD elements to the screen."""
 
+    if self._preview:
+      self._draw_set_speed(rect)
+      self._draw_current_speed(rect)
+      return
     self._torque_bar.render(rect)
 
     if self.is_cruise_set:
@@ -240,6 +247,8 @@ class HudRenderer(Widget):
     engaged = 1 - self._status.weight(UIStatus.DISENGAGED)
     alpha = self._set_speed_alpha_filter.update(visible and not self._show_personality) * engaged
     personality_alpha = self._personality_alpha_filter.update(visible and self._show_personality)
+    if self._preview:
+      alpha = 1.0
     self._set_speed_alpha = max(alpha, personality_alpha)
 
     if personality_alpha > 1e-2:
@@ -256,17 +265,21 @@ class HudRenderer(Widget):
       set_speed *= KM_TO_MILE
 
     set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(set_speed))
-    _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 13 + 4, y + 3 - 8 - 3 + 4), FONT_SIZES.set_speed, alpha, rect)
-    _draw_text(self._font_semi_bold, tr("MAX"), rl.Vector2(x + 25, y + FONT_SIZES.set_speed - 7 + 4), FONT_SIZES.max_speed, alpha, rect)
+    scale = 0.5 if self._preview else 1.0
+    _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 17 * scale, y - 4 * scale), int(FONT_SIZES.set_speed * scale), alpha, rect)
+    _draw_text(self._font_semi_bold, tr("MAX"), rl.Vector2(x + 25 * scale, y + (FONT_SIZES.set_speed - 3) * scale),
+               int(FONT_SIZES.max_speed * scale), alpha, rect)
 
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     """Draw the current vehicle speed and unit."""
+    speed_size, unit_size = (36, 14) if self._preview else (FONT_SIZES.current_speed, FONT_SIZES.speed_unit)
+    speed_y, unit_y = (55, 85) if self._preview else (180, 290)
     speed_text = str(round(self.speed))
-    speed_text_size = measure_text_cached(self._font_bold, speed_text, FONT_SIZES.current_speed)
-    speed_pos = rl.Vector2(rect.x + rect.width / 2 - speed_text_size.x / 2, 180 - speed_text_size.y / 2)
-    rl.draw_text_ex(self._font_bold, speed_text, speed_pos, FONT_SIZES.current_speed, 0, COLORS.WHITE)
+    speed_text_size = measure_text_cached(self._font_bold, speed_text, speed_size)
+    speed_pos = rl.Vector2(rect.x + rect.width / 2 - speed_text_size.x / 2, speed_y - speed_text_size.y / 2)
+    rl.draw_text_ex(self._font_bold, speed_text, speed_pos, speed_size, 0, COLORS.WHITE)
 
     unit_text = tr("km/h") if ui_state.is_metric else tr("mph")
-    unit_text_size = measure_text_cached(self._font_medium, unit_text, FONT_SIZES.speed_unit)
-    unit_pos = rl.Vector2(rect.x + rect.width / 2 - unit_text_size.x / 2, 290 - unit_text_size.y / 2)
-    rl.draw_text_ex(self._font_medium, unit_text, unit_pos, FONT_SIZES.speed_unit, 0, COLORS.WHITE_TRANSLUCENT)
+    unit_text_size = measure_text_cached(self._font_medium, unit_text, unit_size)
+    unit_pos = rl.Vector2(rect.x + rect.width / 2 - unit_text_size.x / 2, unit_y - unit_text_size.y / 2)
+    rl.draw_text_ex(self._font_medium, unit_text, unit_pos, unit_size, 0, COLORS.WHITE_TRANSLUCENT)
