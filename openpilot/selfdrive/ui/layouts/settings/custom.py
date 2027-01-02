@@ -19,7 +19,7 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 class CustomValue(ItemAction):
   def __init__(self, key, step, formatter):
-    super().__init__(width=450, enabled=lambda: custom_setting_editable(key, ui_state))
+    super().__init__(width=450, enabled=lambda: custom_setting_editable(key, ui_state.started, ui_state.ignition, ui_state.custom_settings))
     self.key, self.step, self.formatter = key, step, formatter
     self._minus = self._child(Button("-", lambda: self._change(-1), font_size=ITEM_TEXT_FONT_SIZE, button_style=ButtonStyle.PILL))
     self._plus = self._child(Button("+", lambda: self._change(1), font_size=ITEM_TEXT_FONT_SIZE, button_style=ButtonStyle.PILL))
@@ -40,14 +40,13 @@ class CustomValue(ItemAction):
   def _render(self, rect):
     width = min(110, rect.width / 3)
     y = rect.y + (rect.height - BUTTON_HEIGHT) / 2
-    enabled = self.enabled
-    self._minus.set_enabled(enabled)
-    self._plus.set_enabled(enabled)
+    self._minus.set_enabled(self.enabled)
+    self._plus.set_enabled(self.enabled)
     self._minus.render(rl.Rectangle(rect.x, y, width, BUTTON_HEIGHT))
     self._plus.render(rl.Rectangle(rect.x + rect.width - width, y, width, BUTTON_HEIGHT))
     value = ui_state.custom_settings.get(self.key, DEFAULTS[self.key])
     gui_label(rl.Rectangle(rect.x + width, y, rect.width - 2 * width, BUTTON_HEIGHT),
-              self.formatter(value), ITEM_TEXT_FONT_SIZE, color=rl.WHITE if enabled else rl.GRAY,
+              self.formatter(value), ITEM_TEXT_FONT_SIZE, color=rl.WHITE if self.enabled else rl.GRAY,
               font_weight=FontWeight.MEDIUM, alignment=TextAlignment.CENTER)
 
 

@@ -63,7 +63,6 @@ class CarController(CarControllerBase):
     self.last_button_frame = 0
     self.cancel_counter = 0
     self.lkas11_counter: int | None = None
-    self.stock_lkas_prev = True
     self.customCC = None
     if (CP.carFingerprint == CAR.HYUNDAI_AZERA_HEV_6TH_GEN and
         any(config.safetyModel == structs.CarParams.SafetyModel.hyundaiCommunity for config in CP.safetyConfigs)):
@@ -149,24 +148,13 @@ class CarController(CarControllerBase):
     monitor = custom.monitor if custom is not None else None
     releasing = community_scc and (monitor is None or monitor.inhibit_control)
     if community_scc:
-      # MAIN ON 첫 송신은 실제 차량 방향 마지막 송신을 기준으로 한다.
-      # 이후에는 지연·중복된 송신 확인 메시지가 카운터를 되돌리지 않게 한다.
-      if stock_lkas:
-        self.lkas11_counter = None
-      else:
-        if self.stock_lkas_prev and monitor is not None:
-          self.lkas11_counter = monitor.returned_counter if monitor.returned_counter is not None else monitor.handover_counter
-        elif (monitor is not None and monitor.release_pending and monitor.returned_counter is not None and
-              monitor.rejected_counter == self.lkas11_counter == CS.lkas11_counter == (monitor.returned_counter + 1) % 16):
-          # 직전 송신 거절과 카메라 순번이 일치할 때만 송신 완료 기준으로 복귀한다.
-          # 이전 명령은 재전송하지 않고 조향 요청이 없는 새 프레임을 만든다.
-          self.lkas11_counter = monitor.returned_counter
-        if self.lkas11_counter is None:
-          self.lkas11_counter = CS.lkas11_counter
-        if self.lkas11_counter is not None:
-          counter = (self.lkas11_counter + 1) % 16
-        self.lkas11_counter = counter % 16
-      self.stock_lkas_prev = stock_lkas
+      # MAIN OFF에서도 순정 카운터를 추적해 MAIN ON 전환 시 연속성을 유지한다.
+      if CS.lkas11_counter is not None and (stock_lkas or self.lkas11_counter is None):
+        self.lkas11_counter = (CS.lkas11_counter + 1) % 16
+      elif self.lkas11_counter is not None:
+        self.lkas11_counter = (self.lkas11_counter + 1) % 16
+      if self.lkas11_counter is not None:
+        counter = self.lkas11_counter
 
     # IG HEV Community의 MAIN OFF에서는 Panda가 카메라 LKAS11을 그대로 전달한다.
     # 흰색 대기 표시와 소등·경고를 순정에 맡기고 호스트 대체 프레임을 만들지 않는다.

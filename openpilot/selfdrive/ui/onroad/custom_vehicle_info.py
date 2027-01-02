@@ -37,31 +37,34 @@ class CustomVehicleInfo(Widget):
     inset = BTN_SIZE + 18
     width = rect.width - 2 * UI_BORDER_SIZE - inset
     column = width / 3
-    text_width = column - 16
+    text_width = column - 24
     if text_width <= 0:
       return
-    height = BTN_SIZE
-    row_height = (height - 24) / (2 if metrics and messages else 1)
+    row_count = 2 if metrics and messages else 1
+    height = 120 if row_count == 2 else 68
+    row_height = (height - 24) / row_count
     x = rect.x + UI_BORDER_SIZE + (0 if ui_state.sm["driverMonitoringState"].isRHD else inset)
     y = rect.y + rect.height - UI_BORDER_SIZE - height
     rl.draw_rectangle_rounded(rl.Rectangle(x, y, width, height), 0.32, 10, rl.Color(0, 0, 0, 189))
 
-    # Fit long diagnostics independently so they don't shrink the other columns.
-    def draw_cell(left, top, text, size, weight, color):
-      measured = measure_text_cached(gui_app.font(weight), text, size).x
-      if measured > text_width:
-        size = max(24, int(size * text_width / measured))
-      gui_label(rl.Rectangle(left + 8, top, text_width, row_height), text, size,
-                color=color, font_weight=weight, alignment=TextAlignment.CENTER)
+    # Keep all three values and their units visible when the sidebar narrows the view.
+    metric_size = 36
+    if metrics:
+      font = gui_app.font(FontWeight.SEMI_BOLD)
+      widest = max(measure_text_cached(font, text, metric_size).x for text in metrics)
+      if widest > text_width:
+        metric_size = max(24, int(metric_size * text_width / widest))
 
     for i in range(3):
       left = x + i * column
       if i:
         rl.draw_rectangle_rec(rl.Rectangle(left - 1, y + 18, 2, height - 36), rl.Color(255, 255, 255, 70))
       if metrics:
-        draw_cell(left, y + 12, metrics[i], 46, FontWeight.SEMI_BOLD, rl.WHITE)
+        gui_label(rl.Rectangle(left + 12, y + 12, text_width, row_height), metrics[i], metric_size,
+                  color=rl.WHITE, font_weight=FontWeight.SEMI_BOLD, alignment=TextAlignment.CENTER)
       if messages and messages[i]:
-        draw_cell(left, y + height - 12 - row_height, messages[i], 42, FontWeight.MEDIUM, rl.Color(201, 214, 220, 255))
+        gui_label(rl.Rectangle(left + 12, y + height - 12 - row_height, text_width, row_height), messages[i], 32,
+                  color=rl.Color(201, 214, 220, 255), font_weight=FontWeight.MEDIUM, alignment=TextAlignment.CENTER)
 
   def _render(self, rect):
     lines = []

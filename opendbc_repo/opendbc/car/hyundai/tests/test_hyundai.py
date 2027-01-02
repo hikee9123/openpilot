@@ -232,10 +232,10 @@ class TestHyundaiFingerprint(unittest.TestCase):
         assert lkas[0][7] & 7 == 1  # MAIN ON, 제어 해제 시 흰색 표시
       controller.frame += 1
 
-    # 직전 송신 완료 카운터가 있으면 카메라 입력보다 우선하고, 이후 지연 수신은 무시한다.
+    # MAIN OFF에서 추적한 카메라 순번을 이어가며 지연된 송신 확인으로 되감지 않는다.
     cs.customCS = SimpleNamespace(monitor=SimpleNamespace(returned_counter=15, buttons_ready=False, inhibit_control=False,
                                                          release_pending=False))
-    for main, camera, expected in ((False, 13, None), (True, 1, 0), (True, 2, 1)):
+    for main, camera, expected in ((False, 13, None), (True, 1, 15), (True, 2, 0)):
       cs.out.cruiseState.available = main
       cs.lkas11_counter = camera
       msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)

@@ -182,7 +182,7 @@ class TestCommunityMonitor(unittest.TestCase):
     self.monitor.observe([(1, [self.MDPS_IDLE, self.CAMERA_IDLE, self.SCC_ON])])
     _, msgs = controller.update(cc.as_reader(), cs, 1)
     self.assertTrue(msgs[0][1][3] & 8)
-    self.assertEqual(msgs[0][1][4] >> 4, 8)
+    self.assertEqual(msgs[0][1][4] >> 4, cs.lkas11_counter + 1)
     for i, button in enumerate([self.MAIN_PRESS, self.MAIN_RELEASE, self.MAIN_RELEASE]):
       self.monitor.observe([(i + 2, [button])])
       act, msgs = controller.update(cc.as_reader(), cs, i + 2)
@@ -190,14 +190,15 @@ class TestCommunityMonitor(unittest.TestCase):
       self.assertEqual(act.torqueOutputCan, 0)
       self.assertEqual([a for a, _, _ in msgs], [0x340])
       self.assertEqual(msgs[0][1][2:4], bytes([0, 4]))
-      self.assertEqual(msgs[0][1][4] >> 4, 9 + i)
+      self.assertEqual(msgs[0][1][4] >> 4, cs.lkas11_counter + 2 + i)
     self.monitor.observe([(5, [self.SCC_OFF])])
     cs.out.cruiseState.available = False
     _, msgs = controller.update(cc.as_reader(), cs, 5)
     self.assertEqual(msgs, [])
 
-  def test_rejected_release_frame_is_not_counted_as_sent(self):
+  def test_rejected_release_keeps_steering_off_and_counter_advancing(self):
     controller, cs, cc = self.make_controller()
+    cs.lkas11_counter = 7
     m = self.monitor
     m.observe([(1, [self.MDPS_IDLE, self.CAMERA_IDLE, self.SCC_ON])])
     controller.update(cc.as_reader(), cs, 1)
@@ -207,11 +208,13 @@ class TestCommunityMonitor(unittest.TestCase):
     cs.lkas11_counter = 9
     m.observe([(3, [(0x340, msgs[0][1], 192), (0x340, bytes.fromhex("040000249400d418"), 2)])])
     _, msgs = controller.update(cc.as_reader(), cs, 3)
-    self.assertEqual(msgs[0][1][4] >> 4, 9)
+    self.assertEqual(m.returned_counter, 8)
+    self.assertEqual(msgs[0][1][4] >> 4, 10)
     self.assertEqual(msgs[0][1][2:4], bytes([0, 4]))
     m.observe([(4, [self.SCC_ON])])
     _, msgs = controller.update(cc.as_reader(), cs, 4)
-    self.assertEqual(msgs[0][1][4] >> 4, 10)
+    self.assertEqual(msgs[0][1][4] >> 4, 11)
+    self.assertEqual(msgs[0][1][2:4], bytes([0, 4]))
 
   def test_fault_overrides_stale_command_but_permits_cancel(self):
     controller, cs, cc = self.make_controller()
