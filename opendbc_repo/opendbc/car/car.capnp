@@ -248,6 +248,7 @@ struct CarState {
     alertTextMsg4 @13 :Text;
     alertTextMsg5 @14 :Text;
     alertTextMsg6 @15 :Text;
+    mainEngageDelay @16 :Bool; # Hyundai MAIN request during the existing LFA initialization delay
 
     struct Tpms {
       unit @0 :Int16;

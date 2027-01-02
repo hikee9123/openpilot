@@ -40,6 +40,11 @@ class AlertManager:
     self.alerts: dict[str, AlertEntry] = defaultdict(AlertEntry)
     self.current_alert = EmptyAlert
 
+  def clear_event_type(self, event_type: str) -> None:
+    for entry in self.alerts.values():
+      if entry.alert and entry.alert.event_type == event_type:
+        entry.end_frame = -1
+
   def add_many(self, frame: int, alerts: list[Alert]) -> None:
     for alert in alerts:
       entry = self.alerts[alert.alert_type]

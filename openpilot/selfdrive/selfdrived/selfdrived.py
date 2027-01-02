@@ -21,6 +21,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
+from openpilot.selfdrive.selfdrived.main_engagement import MainRequest
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
 from openpilot.common.version import get_build_metadata
@@ -132,6 +133,8 @@ class SelfdriveD:
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
+    community_main = self.CP.pcmCruise and any(c.safetyModel == SafetyModel.hyundaiCommunity for c in self.CP.safetyConfigs)
+    self.main_request = MainRequest() if community_main else None
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
@@ -519,6 +522,12 @@ class SelfdriveD:
 
     return CS
 
+  def update_engagement(self, CS):
+    if self.main_request is not None and not self.enabled:
+      self.main_request.update(CS, self.CS_prev, self.events, self.sm.frame)
+    if not self.CP.passive and self.initialized:
+      self.enabled, self.active = self.state_machine.update(self.events)
+
   def update_alerts(self, CS):
     clear_event_types = set()
     if ET.WARNING not in self.state_machine.current_alert_types:
@@ -527,8 +536,16 @@ class SelfdriveD:
       clear_event_types.add(ET.NO_ENTRY)
 
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
-    alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
-                                                                                self.state_machine.soft_disable_timer, pers])
+    alert_types = self.state_machine.current_alert_types
+    request = self.main_request
+    if request is not None and request.changed and not self.enabled:
+      # Clear the previous MAIN refusal before adding any new alerts, including on MAIN OFF.
+      self.AM.clear_event_type(ET.NO_ENTRY)
+      if request.started is not None and ET.NO_ENTRY not in alert_types:
+        alert_types = [*alert_types, ET.NO_ENTRY]
+    alerts = self.events.create_alerts(alert_types, [self.CP, CS, self.sm, self.is_metric,
+                                                    self.state_machine.soft_disable_timer, pers],
+                                       korean_no_entry=request is not None, main_hint=request.hint if request else None)
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
@@ -564,8 +581,7 @@ class SelfdriveD:
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
-    if not self.CP.passive and self.initialized:
-      self.enabled, self.active = self.state_machine.update(self.events)
+    self.update_engagement(CS)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)

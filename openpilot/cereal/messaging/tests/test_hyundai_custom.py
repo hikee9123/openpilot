@@ -122,6 +122,20 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     self.assertEqual((state.cruise_set_mode, state.autoEngage, state.autoLaneChange), (0, 30, 0))
     self.assertFalse(state.gas_set_5)
 
+  def test_main_delay_follows_vehicle_timer(self):
+    state = object.__new__(CarStateCustom)
+    state.CP = SimpleNamespace(openpilotLongitudinalControl=False)
+    state.sm = {"pandaStates": []}
+    state.timer_init = 1
+    state.oldCruiseStateEnabled = False
+    ret = structs.CarState.new_message(gearShifter="drive")
+    state.lfa_engage(ret)
+    with structs.CarState.from_bytes(ret.to_bytes()) as decoded:
+      self.assertTrue(decoded.carSCustom.mainEngageDelay)
+      self.assertFalse(decoded.cruiseState.enabled)
+    state.lfa_engage(ret)
+    self.assertFalse(ret.carSCustom.mainEngageDelay)
+
   def test_missing_model_preserves_driver_inputs(self):
     state = object.__new__(CarStateCustom)
     state.sm = MagicMock()

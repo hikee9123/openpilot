@@ -13,6 +13,7 @@ from openpilot.common.git import get_short_branch
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.locationd.calibrationd import MIN_SPEED_FILTER
 from openpilot.common.hardware import HARDWARE
+from openpilot.selfdrive.selfdrived import no_entry_ko
 
 AlertSize = log.SelfdriveState.AlertSize
 AlertStatus = log.SelfdriveState.AlertStatus
@@ -74,7 +75,7 @@ class Events:
   def contains(self, event_type: str) -> bool:
     return any(event_type in EVENTS.get(e, {}) for e in self.events)
 
-  def create_alerts(self, event_types: list[str], callback_args=None):
+  def create_alerts(self, event_types: list[str], callback_args=None, *, korean_no_entry=False, main_hint=None):
     if callback_args is None:
       callback_args = []
 
@@ -88,6 +89,20 @@ class Events:
             alert = alert(*callback_args)
 
           if DT_CTRL * (self.event_counters[e] + 1) >= alert.creation_delay:
+            if et == ET.NO_ENTRY and korean_no_entry:
+              cp, cs, sm, metric, *_ = callback_args
+              speed = get_display_speed(cp.minEnableSpeed, metric) if e == EventName.belowEngageSpeed else ""
+              reason = no_entry_ko.refusal_reason(e, cs, sm, speed, main_hint)
+              title = no_entry_ko.TITLE
+              if e == EventName.resumeBlocked and main_hint == no_entry_ko.AlertText.RETRY:
+                title = no_entry_ko.AlertText.RETRY_TITLE.value
+              elif e == EventName.resumeBlocked and main_hint == no_entry_ko.AlertText.NO_RESPONSE:
+                title = no_entry_ko.AlertText.NO_RESPONSE.value
+              priority = Priority.MID if reason == no_entry_ko.PARK else alert.priority
+              # Do not mutate the English alert shared by other vehicles.
+              alert = NoEntryAlert(reason, title, visual_alert=alert.visual_alert, priority=priority)
+              if e == EventName.resumeBlocked and main_hint in (no_entry_ko.AlertText.RETRY, no_entry_ko.AlertText.WAIT):
+                alert.audible_alert = AudibleAlert.none
             alert.alert_type = f"{EVENT_NAME[e]}/{et}"
             alert.event_type = et
             ret.append(alert)

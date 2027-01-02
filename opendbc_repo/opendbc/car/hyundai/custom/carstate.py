@@ -372,6 +372,7 @@ class CarStateCustom:
     self._update_controls_allowed()
 
     # 초기 쿨다운
+    ret.carSCustom.mainEngageDelay = self.timer_init > 0
     if self.timer_init > 0:
       self.timer_init -= 1
       ret.cruiseState.enabled = False

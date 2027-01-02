@@ -2,6 +2,7 @@ import atexit
 import math
 import os
 import queue
+import re
 import time
 import signal
 import sys
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from importlib.resources import as_file, files
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE, PC
+from openpilot.common.korean_alerts import ALERT_CHARS
 from openpilot.system.ui.lib.multilang import FONT_FALLBACK_LANGUAGES, TRANSLATIONS_DIR, multilang
 from openpilot.common.realtime import Ratekeeper
 
@@ -69,6 +71,7 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
+HANGUL = re.compile("[가-힣]")
 NOTO_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
   "ko": "NotoSansCJKkr-Regular.otf",
@@ -103,8 +106,10 @@ class TextAlignmentVertical(IntEnum):
   BOTTOM = 2
 
 
-def font_fallback(font: rl.Font) -> rl.Font:
-  """Use a Noto fallback for languages not covered by Inter."""
+def font_fallback(font: rl.Font, text: str) -> rl.Font:
+  """Korean alerts can arrive independently of the selected UI language."""
+  if not text.isascii() and HANGUL.search(text):
+    return gui_app.fallback_font("ko")
   if multilang.requires_font_fallback():
     return gui_app.fallback_font()
   return font
@@ -663,11 +668,13 @@ class GuiApplication:
   def font_chars(self) -> set[str]:
     return self._font_chars
 
-  def fallback_font(self) -> rl.Font:
-    language = multilang.language
+  def fallback_font(self, language: str | None = None) -> rl.Font:
+    language = language or multilang.language
     if language not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+      if language == "ko":
+        chars.update(ALERT_CHARS)
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
         font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
@@ -710,7 +717,7 @@ class GuiApplication:
     orig_draw_text_ex = vars(rl).setdefault("_orig_draw_text_ex", rl.draw_text_ex)
 
     def _draw_text_ex_scaled(font, text, position, font_size, spacing, tint):
-      font = font_fallback(font)
+      font = font_fallback(font, text)
       return orig_draw_text_ex(font, text, position, font_size * FONT_SCALE, spacing, tint)
 
     vars(rl).update(draw_text_ex=_draw_text_ex_scaled)
