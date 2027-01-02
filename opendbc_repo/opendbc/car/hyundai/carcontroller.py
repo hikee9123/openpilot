@@ -143,6 +143,8 @@ class CarController(CarControllerBase):
                                               hud_control.leftLaneVisible, hud_control.rightLaneVisible,
                                               left_lane_warning, right_lane_warning))
 
+    # Only show a target if the custom button controller is active this frame.
+    CS.customCS.button_target_kph = None
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
       if self.cancel_counter > CANCEL_BUTTON_DELAY_FRAMES:
@@ -156,7 +158,7 @@ class CarController(CarControllerBase):
           if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
             self.last_button_frame = self.frame
       elif CS.out.cruiseState.available: #custom
-        self.customCC.create_button_messages( self.packer, can_sends, CC, CS, self.frame )
+        self.customCC.create_button_messages(self.packer, can_sends, CC, CS, self.frame)
 
     if self.frame % 2 == 0 and self.CP.openpilotLongitudinalControl:
       # TODO: unclear if this is needed

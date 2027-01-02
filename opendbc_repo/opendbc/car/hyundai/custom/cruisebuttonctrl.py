@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Callable, Optional, Dict
+from collections.abc import Callable
 import numpy as np
 from opendbc.car.hyundai.values import Buttons
 
@@ -35,7 +35,6 @@ class CruiseButtonCtrl:
   # 4) 전이 히스테리시스 상수 추가 및 적용
   DELTA_HYST_KPH = 0.2  # 클래스 상단 상수들 옆에 추가
 
-
   # ----------------------------
   # Lifecycle
   # ----------------------------
@@ -46,12 +45,14 @@ class CruiseButtonCtrl:
     self.target_speed: float = 0.0
     self.set_point: float = 0.0
     self.VSetDis: float = 30.0
-    self._external_target_kph: Optional[float] = None
+    self._external_target_kph: float | None = None
+    self.display_target_kph: float | None = None
+    self.target_from_following = False
 
     # 버튼/상태/카운터
     self.btn_cnt: int = 0
     self._state: State = State.IDLE
-    self._case_map: Dict[State, Callable[..., Optional[Buttons]]] = {
+    self._case_map: dict[State, Callable[..., int | None]] = {
       State.IDLE:       self._case_idle,
       State.ACCEL:      self._case_acc,
       State.DECEL:      self._case_dec,
@@ -59,7 +60,6 @@ class CruiseButtonCtrl:
       State.STANDSTILL: self._case_standstill,
       State.RESUME:     self._case_resume,
     }
-
 
     # 타이머/보조
     self.waittime_press: int = self.WAIT_PRESS_FRAMES
@@ -71,11 +71,10 @@ class CruiseButtonCtrl:
     self.initialized  = False
     self._prev_acc_active = False
 
-
   # ----------------------------
   # State handlers
   # ----------------------------
-  def _case_idle(self, CS) -> Optional[Buttons]:
+  def _case_idle(self, CS) -> int | None:
     """대기: 목표-설정속도 차이를 보고 가/감속/유지/정지 전이 결정"""
     self.btn_cnt = 0
     self.target_speed = float(np.clip(self.set_point, self.MIN_SET_SPEED_KPH, self.SETPOINT_MAX_KPH))
@@ -109,7 +108,7 @@ class CruiseButtonCtrl:
       return self._goto(State.DECEL)
     return None
 
-  def _case_acc(self, CS) -> Optional[Buttons]:
+  def _case_acc(self, CS) -> int | None:
     """가속 버튼 누르기"""
     self.btn_cnt += 1
     if self._reached_target() or self.btn_cnt > self.waittime_press:
@@ -117,7 +116,7 @@ class CruiseButtonCtrl:
       return self._goto(State.HOLD_NONE)
     return Buttons.RES_ACCEL
 
-  def _case_dec(self, CS) -> Optional[Buttons]:
+  def _case_dec(self, CS) -> int | None:
     """감속 버튼 누르기"""
     self.btn_cnt += 1
     if self._reached_target() or self.btn_cnt > self.waittime_press:
@@ -125,14 +124,14 @@ class CruiseButtonCtrl:
       return self._goto(State.HOLD_NONE)
     return Buttons.SET_DECEL
 
-  def _case_none(self, CS) -> Optional[Buttons]:
+  def _case_none(self, CS) -> int | None:
     """버튼 해제 유지"""
     self.btn_cnt += 1
     if self.btn_cnt > self.waittime_none:
       return self._goto(State.IDLE)
     return None
 
-  def _case_standstill(self, CS) -> Optional[Buttons]:
+  def _case_standstill(self, CS) -> int | None:
     """정지 상태: 선행 이격 증가 감지 시 RESUME 준비"""
     if not bool(CS.out.cruiseState.standstill):
       return self._goto(State.IDLE)
@@ -151,7 +150,7 @@ class CruiseButtonCtrl:
       return self._goto(State.RESUME)
     return None
 
-  def _case_resume(self, CS) -> Optional[Buttons]:
+  def _case_resume(self, CS) -> int | None:
     """정지 후 재출발: RES_ACCEL N프레임"""
     if (not self._is_acc_on(CS)) or (self._last_button(CS) != Buttons.NONE) or CS.out.brakePressed:
       self.btn_cnt = 0
@@ -163,12 +162,12 @@ class CruiseButtonCtrl:
       return self._goto(State.HOLD_NONE)
     return Buttons.RES_ACCEL
 
-  def _try_enable_acc(self, CS) -> Optional[Buttons]:
+  def _try_enable_acc(self, CS) -> int | None:
     """
     ACC가 꺼진 상태에서 가속 페달 입력으로 ACC를 켜는 동작을 처리.
     차량마다 ACC on 버튼은 다르지만, 일반적으로 RES_ACCEL을 사용.
     """
-    if CS.customCS.autoEngage <= 30:
+    if CS.out.brakePressed or CS.customCS.cruise_set_mode == 0 or CS.customCS.autoEngage <= 30:
       return None
     elif CS.customCS._cencel_button:
       return None
@@ -213,7 +212,6 @@ class CruiseButtonCtrl:
     self.set_point = max(self.MIN_SET_SPEED_KPH, tgt)
     self._refresh_vset(CS)
 
-
   def _refresh_vset(self, CS) -> None:
     """차량의 현재 설정속도(VSetDis) 갱신 및 클램프"""
     try:
@@ -222,12 +220,11 @@ class CruiseButtonCtrl:
       vset = self.VSetDis
     self.VSetDis = float(np.clip(vset, self.VSET_MIN, self.VSET_MAX))
 
-
   def _reached_target(self) -> bool:
     """목표-설정속도 도달 판정(데드밴드)"""
     return abs(self.target_speed - self.VSetDis) <= self.EPS_KPH
 
-  def _last_button(self, CS) -> Buttons:
+  def _last_button(self, CS) -> int:
     """가장 최근 크루즈 버튼 반환(없으면 NONE)"""
     try:
       return CS.cruise_buttons[-1]
@@ -254,12 +251,10 @@ class CruiseButtonCtrl:
   def _is_acc_on(CS) -> bool:
     return bool(getattr(CS.customCS, "acc_active", False))
 
-
-
   # ----------------------------
   # Public API
   # ----------------------------
-  def set_target_speed(self, kph: Optional[float]) -> None:
+  def set_target_speed(self, kph: float | None) -> None:
     """외부(맵/커브/longPlan 등)에서 계산한 목표속도 주입"""
     if kph is None:
       self._external_target_kph = None
@@ -282,15 +277,17 @@ class CruiseButtonCtrl:
     self.idle_cooldown_timer = 0
     self.wait_accsafety = 0
     self.last_lead_distance = 0.0
+    self.display_target_kph = None
+    self.target_from_following = False
     self._goto(State.IDLE)
 
-
-  def update(self, c, CS, frame) -> Optional[Buttons]:
+  def update(self, c, CS, frame) -> int | None:
     """
     버튼 신호만 반환 (차량에 버튼 시뮬레이션)
     - 목표속도는 set_target_speed()로 외부 주입
     - openpilotLongitudinalControl 활성 시 버튼 조작 불필요
     """
+    self.display_target_kph = None
     # openpilot long 활성 시 버튼 불필요
     if self.CP.openpilotLongitudinalControl:
       return None
@@ -300,14 +297,16 @@ class CruiseButtonCtrl:
       self.initialized = True
       return None
 
-
     # ACC 꺼짐
     if not self._is_acc_on(CS):
+      if self.wait_accsafety > 0:
+        self.wait_accsafety -= 1
+        return None
       # 가속페달로 ACC 활성화 시도
       btn = self._try_enable_acc(CS)
       if btn is not None:
+        self.wait_accsafety = self.ACC_SAFETY_INIT_INACTIVE
         return btn
-      self.wait_accsafety = self.ACC_SAFETY_INIT_INACTIVE
       return None
 
     # 버튼 입력 가능 상태가 아니면 리턴
@@ -315,32 +314,41 @@ class CruiseButtonCtrl:
       self.wait_accsafety = self.ACC_SAFETY_INIT
       return None
 
-
     # 외부 목표 미지정
-    if CS.customCS.cruiseGap == CS.customCS.gapSet:
+    following = CS.customCS.cruiseGap > 0 and CS.customCS.cruiseGap == CS.customCS.gapSet
+    if following:
+      if not CS.customCS.speed_plan_valid:
+        self.reset()
+        return None
       plan_kph = float(getattr(CS.customCS, "speed_plan_kph", 0.0))
     else:
       plan_kph = CS.customCS.cruise_set_speed_kph
 
+    if not np.isfinite(plan_kph):
+      self.reset()
+      return None
     if plan_kph < self.MIN_SET_SPEED_KPH:
       plan_kph = self.MIN_SET_SPEED_KPH
-
 
     # 허용 오차로 비교 (0.05kph 정도면 충분)
     target = self._external_target_kph
     if target is None or abs(plan_kph - target) > 0.05:
       self.set_target_speed(plan_kph)
       target = self._external_target_kph
-    elif target is None:
+    if target is None:
       return None
-
 
     # 상태 핸들러 실행 → 버튼 신호 산출
     self._prepare_set_point(CS, target)
+    if self._state == State.IDLE:
+      self.target_from_following = following
     handler = self._case_map[self._state]
     btn_signal = handler(CS)
 
     if self.wait_accsafety > 0:
       self.wait_accsafety -= 1
 
+    if self.target_from_following == following and self._state not in (State.STANDSTILL, State.RESUME):
+      if self.MIN_SET_SPEED_KPH <= self.target_speed <= self.SETPOINT_MAX_KPH:
+        self.display_target_kph = self.target_speed
     return btn_signal

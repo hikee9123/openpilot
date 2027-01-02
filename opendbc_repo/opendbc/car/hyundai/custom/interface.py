@@ -1,17 +1,14 @@
-from cereal import car
-from openpilot.common.params import Params
-from opendbc.car import get_safety_config
+from opendbc.car import get_safety_config, structs
 
 
+def get_params(ret, candidate):
+  from openpilot.common.params import Params
 
-
-
-def get_params( ret, candidate ):
   params = Params()
   disengage_on_accelerator = params.get_bool("DisengageOnAccelerator")
 
   if not disengage_on_accelerator:
-    ret.safetyConfigs = [get_safety_config(car.CarParams.SafetyModel.hyundaiCommunity)]
+    ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.hyundaiCommunity)]
     return True
 
   return False

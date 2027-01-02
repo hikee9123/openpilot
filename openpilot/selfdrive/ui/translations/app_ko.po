@@ -862,3 +862,126 @@ msgstr "밀어서 재부팅"
 
 msgid "Slide to delete driving logs"
 msgstr "밀어서 주행 로그 전체 삭제"
+
+msgid "Custom Cruise"
+msgstr "크루즈"
+
+msgid "Custom Display"
+msgstr "화면"
+
+msgid "Custom Vehicle"
+msgstr "차량 정보"
+
+msgid "Custom mode"
+msgstr "모드"
+
+msgid "Custom not used"
+msgstr "사용 안 함"
+
+msgid "Custom manual"
+msgstr "수동"
+
+msgid "Custom automatic"
+msgstr "자동"
+
+msgid "Custom default"
+msgstr "기본"
+
+msgid "Custom cruise control mode"
+msgstr "크루즈 제어 모드"
+
+msgid "Zero disables custom speed control; other values currently enable it."
+msgstr "0은 꺼짐이며 현재 코드는 나머지 값을 켜짐으로 처리합니다."
+
+msgid "Custom following distance"
+msgstr "차간거리 연동"
+
+msgid "Use the speed plan at the selected stock following distance."
+msgstr "선택한 순정 차간거리에서 속도 계획을 사용합니다."
+
+msgid "Custom curve speed"
+msgstr "커브 속도 보정"
+
+msgid "Adjust speed for curvature above this speed."
+msgstr "설정 속도 이상에서 곡률에 따라 보정합니다."
+
+msgid "Custom automatic cruise engagement"
+msgstr "자동 크루즈 인게이지"
+
+msgid "Request engagement above this speed when the accelerator and other conditions are met."
+msgstr "설정 속도 이상에서 가속페달 입력 등 조건을 만족하면 활성화를 요청합니다."
+
+msgid "Custom lane change delay"
+msgstr "자동 차선 변경 대기"
+
+msgid "Set the delay after using the turn signal."
+msgstr "방향지시등 작동 후 대기 시간을 설정합니다."
+
+msgid "Custom brightness adjustment"
+msgstr "화면 밝기 보정"
+
+msgid "Adjust automatic screen brightness."
+msgstr "자동 밝기에 더할 보정값입니다."
+
+msgid "Custom screen timeout"
+msgstr "자동 화면 꺼짐"
+
+msgid "Screen timeout while ignition is off."
+msgstr "시동이 꺼진 상태의 화면 꺼짐 시간입니다."
+
+msgid "Custom vehicle tracking"
+msgstr "차량 추적 표시"
+
+msgid "Show lead vehicles with stock longitudinal control."
+msgstr "순정 종방향 제어에서도 선행 차량 표시를 사용합니다."
+
+msgid "Custom debug messages"
+msgstr "디버그 메시지"
+
+msgid "Show custom diagnostic messages."
+msgstr "커스텀 진단 메시지를 표시합니다."
+
+msgid "Custom system information"
+msgstr "시스템 정보 표시"
+
+msgid "Show CPU and memory usage."
+msgstr "CPU와 메모리 사용량을 표시합니다."
+
+msgid "Custom tire pressure"
+msgstr "타이어 공기압 표시"
+
+msgid "Show tire pressures on the driving screen."
+msgstr "주행 화면에 타이어 공기압을 표시합니다."
+
+msgid "Custom lead distance"
+msgstr "선행 차량 거리 표시"
+
+msgid "Show lead vehicle distance on the driving screen."
+msgstr "주행 화면에 선행 차량 거리를 표시합니다."
+
+msgid "Custom gap display"
+msgstr "차간거리 단계 표시"
+
+msgid "Show the stock cruise following distance."
+msgstr "순정 크루즈 차간거리 단계를 표시합니다."
+
+msgid "Custom vehicle diagnostics"
+msgstr "차량 진단 정보"
+
+msgid "Show the vehicle brake input value."
+msgstr "차량 브레이크 입력값을 표시합니다."
+
+msgid "Lead distance"
+msgstr "선행 거리"
+
+msgid "Cruise gap"
+msgstr "차간거리"
+
+msgid "Brake input"
+msgstr "브레이크 값"
+
+msgid "TPMS raw"
+msgstr "타이어 원시값"
+
+msgid "Target speed"
+msgstr "목표 속도"

@@ -1,8 +1,10 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.ui.custom_params import RANGES, custom_setting_editable, update_custom_setting
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.loggerd.driving_logs import delete_driving_logs, log_usage
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -98,3 +100,68 @@ class DrivingLogs:
       self.usage = tr("Log operation failed")
     finally:
       self._job = None
+
+
+class Option(NamedTuple):
+  key: str
+  title: str
+  description: str
+  step: int = 1
+
+  @property
+  def toggle(self) -> bool:
+    return RANGES[self.key] == (0, 1)
+
+  @property
+  def value(self) -> int:
+    return ui_state.custom_settings[self.key]
+
+  def editable(self) -> bool:
+    return can_edit() and custom_setting_editable(self.key, ui_state.started, ui_state.ignition, ui_state.custom_settings)
+
+  def save(self, value: int):
+    if self.editable() and self.value != value:
+      ui_state.custom_settings = update_custom_setting(ui_state.params, self.key, value)
+
+  def label(self) -> str:
+    value = self.value
+    if self.key == "ParamCruiseMode":
+      return f"{tr('Custom mode')} {value}" if value else "OFF"
+    if self.key == "ParamCruiseGap":
+      return str(value) if value else tr("Custom not used")
+    if self.key == "ParamAutoLaneChange":
+      return f"{value / 100:.1f} s" if value else tr("Custom manual")
+    if self.key == "ParamBrightness":
+      return f"{value:+d}" if value else tr("Custom automatic")
+    if self.key == "ParamAutoScreenOff":
+      return f"{value * 10} s" if value else tr("Custom default")
+    if self.key == "ParamAutoEngage" and value == 30:
+      return "OFF"
+    return f"{value} km/h"
+
+
+OPTION_GROUPS = (
+  (tr_noop("Custom Cruise"), (
+    Option("ParamCruiseMode", tr_noop("Custom cruise control mode"),
+           tr_noop("Zero disables custom speed control; other values currently enable it.")),
+    Option("ParamCruiseGap", tr_noop("Custom following distance"),
+           tr_noop("Use the speed plan at the selected stock following distance.")),
+    Option("ParamCurveSpeedLimit", tr_noop("Custom curve speed"), tr_noop("Adjust speed for curvature above this speed."), 5),
+    Option("ParamAutoEngage", tr_noop("Custom automatic cruise engagement"),
+           tr_noop("Request engagement above this speed when the accelerator and other conditions are met."), 5),
+    Option("ParamAutoLaneChange", tr_noop("Custom lane change delay"), tr_noop("Set the delay after using the turn signal."), 50),
+  )),
+  (tr_noop("Custom Display"), (
+    Option("ParamBrightness", tr_noop("Custom brightness adjustment"), tr_noop("Adjust automatic screen brightness.")),
+    Option("ParamAutoScreenOff", tr_noop("Custom screen timeout"), tr_noop("Screen timeout while ignition is off.")),
+    Option("ShowCarTracking", tr_noop("Custom vehicle tracking"), tr_noop("Show lead vehicles with stock longitudinal control.")),
+    Option("ShowDebugMessage", tr_noop("Custom debug messages"), tr_noop("Show custom diagnostic messages.")),
+    Option("ShowSystemInfo", tr_noop("Custom system information"), tr_noop("Show CPU and memory usage.")),
+  )),
+  (tr_noop("Custom Vehicle"), (
+    Option("tpms", tr_noop("Custom tire pressure"), tr_noop("Show tire pressures on the driving screen.")),
+    Option("ShowLeadDistance", tr_noop("Custom lead distance"), tr_noop("Show lead vehicle distance on the driving screen.")),
+    Option("ShowCruiseGap", tr_noop("Custom gap display"), tr_noop("Show the stock cruise following distance.")),
+    Option("ShowVehicleDiagnostics", tr_noop("Custom vehicle diagnostics"), tr_noop("Show the vehicle brake input value.")),
+  )),
+)

@@ -1,16 +1,12 @@
 import copy
 import math
-import opendbc.custom.loger as trace1
-import cereal.messaging as messaging
+import time
 
-from typing import  List, Tuple
-from cereal import car, log
+from opendbc.car import structs as car
+from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
+from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import Buttons
-from opendbc.custom.params_json import read_json_file
-from openpilot.common.params import Params
-
-LaneChangeState = log.LaneChangeState
 
 
 class CarStateCustom:
@@ -27,27 +23,27 @@ class CarStateCustom:
   WAIT_SYNC_TICKS   = 200           # 좌/우 깜빡이 동시 입력 시 대기
 
   # Curve penalty (kph)
-  CURVE_Y_ABS_RANGE: Tuple[float, float] = (10.0, 60.0)   # |y| 편차 맵 구간
-  CURVE_PENALTY_RANGE: Tuple[float, float] = (0.0, 10.0)  # 감속량 맵
-
-
-
+  CURVE_Y_ABS_RANGE: tuple[float, float] = (10.0, 60.0)   # |y| 편차 맵 구간
+  CURVE_PENALTY_RANGE: tuple[float, float] = (0.0, 10.0)  # 감속량 맵
 
   def __init__(self, CP, CS):
     self.CS = CS
     self.CP = CP
 
-    # Messaging / Params
-    self.sm = messaging.SubMaster(
-      ['longitudinalPlan', 'modelV2', 'pandaStates', 'uICustom'],
-      ignore_avg_freq=['uICustom']
-    )
-    self.params = Params()
+    from openpilot.cereal import log, messaging
+
+    self.sm = messaging.SubMaster(['longitudinalPlan', 'modelV2', 'pandaStates', 'uICustom'], ignore_avg_freq=['uICustom'])
+    self.cars = [str(CP.carFingerprint)] if CP.carFingerprint else []
+    self.speed_candidate = SpeedCandidate()
+    self.speed_candidate_kph = 0
+    self.button_target_kph: float | None = None
+    self.button_target_time_ns = 0
+    self.button_target_following = False
+    self.LaneChangeState = log.LaneChangeState
 
     # 상태/타이머
     self.frame = 0
     self.timer_init = self.INIT_DELAY_FRAMES
-
 
     # ACC/크루즈 상태
     self.acc_active = 0
@@ -74,46 +70,38 @@ class CarStateCustom:
     self.modelxDistance = 0.0
     self.modelyDistance = 0.0
     self.model_v2 = None
-    self.laneChangeState = LaneChangeState.off
+    self.laneChangeState = self.LaneChangeState.off
     self.laneLineProbs = []
     self.brakePos = 0.0
     self.clu_Main = 0
     self.mainMode_ACC = False
 
-
     # 외부/플래너 파생
     self.speed_plan_kph = 0.0
-    self._planner_speed_kph = 0.0
-    self.cruise_set_mode = 0
-    self.cruiseGap = 0
+    self.speed_plan_valid = False
     self.control_mode = 0
     self.Cruise_Limit_Status = 0  # 속도 제한(ISA/크루즈 제한) 기능의 활성/유효 여부. 0=비활성, 1=활성 같은 토글.
     self.Cruise_Limit_Target = 0  # 제한 속도 목표값(보통 km/h). 표지판 인식/맵 기반 제한 속도가 여기 들어올 수 있음.
-
 
     # 좌/우 차선변경 헬퍼(유지)
     self.leftLaneTime = self.LANE_HOLD_TICKS
     self.rightLaneTime = self.LANE_HOLD_TICKS
     self.lanechange_wait = 100
 
+    self._reset_ui_settings()
 
-    # Custom menu (robust defaults)
-    self.autoLaneChange, self.menu_debug, self.curveSpeedLimit, self.autoEngage = self._load_custom_params()
+  def _reset_ui_settings(self):
+    self.cruise_set_mode = 0
+    self.cruiseGap = 0
+    self.curveSpeedLimit = 70
+    self.autoEngage = 30
+    self.autoLaneChange = 0
+    self.gas_set_5 = False
+    self.menu_debug = 0
 
-  # ----------------------------
-  # Config / Params
-  # ----------------------------
-  def _load_custom_params(self) -> Tuple[int, int, float, int]:
-    """Safely load custom menu params with robust fallbacks."""
-    try:
-      m_jsonobj = read_json_file("CustomParam")
-      autoLaneChange = int(m_jsonobj.get("ParamAutoLaneChange", 0))
-      menu_debug = int(m_jsonobj.get("ParamDebug", 0))
-      curveSpeedLimit = float(m_jsonobj.get("ParamCurveSpeedLimit", 40))
-      autoEngage = int(m_jsonobj.get("ParamAutoEngage", 0))
-      return autoLaneChange, menu_debug, curveSpeedLimit, autoEngage
-    except Exception:
-      return 0, 0, 40.0, 0
+  def _current_cruise_button(self):
+    buttons = self.CS.cruise_buttons
+    return buttons[-1] if buttons else Buttons.NONE
 
   # ----------------------------
   # Misc
@@ -168,7 +156,6 @@ class CarStateCustom:
       angle_deg *= 16.0
       return angle_deg
 
-
   # ----------------------------
   # Model-based helpers
   # ----------------------------
@@ -195,7 +182,6 @@ class CarStateCustom:
     """pandaStates 기반 제어 허용 플래그 업데이트"""
     self.controlsAllowed = 1 if any(ps.controlsAllowed for ps in self.sm['pandaStates']) else 0
 
-
   # ----------------------------
   # SubMaster ingestion
   # ----------------------------
@@ -203,23 +189,24 @@ class CarStateCustom:
     """SubMaster에서 보조 신호 갱신. sm.update(0)는 여기서만 호출합니다."""
     self.sm.update(0)
 
-    # Planner 기반 속도 (kph)
-    if self.sm.updated.get("longitudinalPlan", False):
-      speeds = getattr(self.sm['longitudinalPlan'], 'speeds', [])
-      if len(speeds):
-        self._planner_speed_kph = float(speeds[-1]) * CV.MS_TO_KPH
-    self.speed_plan_kph = self._planner_speed_kph
+    speeds = self.sm['longitudinalPlan'].speeds
+    self.speed_plan_valid = bool(len(speeds) and self.sm.all_checks(['longitudinalPlan']) and
+                                 math.isfinite(speeds[-1]) and speeds[-1] > 0)
+    self.speed_plan_kph = float(speeds[-1]) * CV.MS_TO_KPH if self.speed_plan_valid else 0.0
 
-    # UI Custom
-    if self.sm.updated.get("uICustom", False):
-      ui_comm = self.sm['uICustom'].community
-      cm = int(getattr(ui_comm, 'cruiseMode', self.cruise_set_mode))
-      cg = int(getattr(ui_comm, 'cruiseGap', self.cruiseGap))
-      csl = float(getattr(ui_comm, 'curveSpeedLimit', self.curveSpeedLimit))
-      if self.cruise_set_mode != cm: self.cruise_set_mode = cm
-      if self.cruiseGap != cg:       self.cruiseGap = cg
-      if getattr(self, 'curveSpeedLimit', None) != csl: self.curveSpeedLimit = csl
-
+    # uICustom is an on-demand service. An old sample must not keep controls active.
+    if not self.sm.valid['uICustom'] or not 0 <= time.monotonic() - self.sm.recv_time['uICustom'] < 3.0:
+      self._reset_ui_settings()
+    elif self.sm.updated['uICustom']:
+      msg = self.sm['uICustom']
+      comm = msg.community
+      self.cruise_set_mode = comm.cruiseMode if 0 <= comm.cruiseMode <= 15 else 0
+      self.cruiseGap = comm.cruiseGap if 0 <= comm.cruiseGap <= 4 else 0
+      self.curveSpeedLimit = comm.curveSpeedLimit if 30 <= comm.curveSpeedLimit <= 100 else 70
+      self.autoEngage = comm.autoEngage if self.cruise_set_mode and 30 <= comm.autoEngage <= 100 else 30
+      self.autoLaneChange = comm.autoLaneChange if comm.autoLaneChange in range(50, 501, 50) else 0
+      self.gas_set_5 = bool(comm.gasSet5)
+      self.menu_debug = msg.userInterface.showDebugMessage == 1
 
     # 모델 곡률/이격은 modelV2가 갱신된 주기에만 다시 계산합니다.
     if self.sm.updated.get("modelV2", False):
@@ -230,7 +217,8 @@ class CarStateCustom:
 
       try:
         desired_curv = float(mdl.action.desiredCurvature)
-        if not math.isfinite(desired_curv): desired_curv = 0.0
+        if not math.isfinite(desired_curv):
+          desired_curv = 0.0
       except Exception:
         desired_curv = 0.0
 
@@ -286,16 +274,14 @@ class CarStateCustom:
     if cruise_buttons == self.cruise_buttons_old:
       return
 
-
     self.cruise_buttons_old = cruise_buttons
     if cruise_buttons == Buttons.RES_ACCEL:
-      self.control_mode +=   1
+      self.control_mode += 1
     elif cruise_buttons == Buttons.SET_DECEL:
-      self.control_mode -=  1
+      self.control_mode -= 1
 
     if self.control_mode < 0 or self.control_mode > 5:
       self.control_mode = 0
-
 
   # ----------------------------
   # Cruise set-speed via buttons
@@ -336,10 +322,8 @@ class CarStateCustom:
       self._gas_pressed_prev = _gas_now
       return float(self.cruise_set_speed_kph)
 
-
     # === 가속 페달 해제 시 현재 속도로 동기화 ===
     self._sync_on_gas_release(_gas_now)
-
 
     cruise_buttons = getattr(self.CS, "prev_cruise_buttons", 0)
     self._update_button_press_timer(cruise_buttons)
@@ -370,8 +354,6 @@ class CarStateCustom:
 
     self.cruise_set_speed_kph = float(set_speed_kph)
     return float(set_speed_kph)
-
-
 
   # ----------------------------
   # Engage management (LFA/ACC)
@@ -413,7 +395,7 @@ class CarStateCustom:
   # ----------------------------
   # Auto lane change
   # ----------------------------
-  def _lane_visibility_bits(self, probs: List[float]) -> Tuple[int, int]:
+  def _lane_visibility_bits(self, probs: list[float]) -> tuple[int, int]:
     """
     Returns (left_bits, right_bits).
     bit1: outer, bit2: inner (원 코드 호환을 위해 동일 비트 사용)
@@ -421,30 +403,29 @@ class CarStateCustom:
     left_vis, right_vis = 0, 0
     if probs and len(probs) >= 4:
       p0, p1, p2, p3 = map(float, probs[:4])
-      if p3 > self.LANE_PROB_TH: right_vis |= 2
-      if p2 > self.LANE_PROB_TH: right_vis |= 1
-      if p1 > self.LANE_PROB_TH: left_vis  |= 1
-      if p0 > self.LANE_PROB_TH: left_vis  |= 2
+      if p3 > self.LANE_PROB_TH:
+        right_vis |= 2
+      if p2 > self.LANE_PROB_TH:
+        right_vis |= 1
+      if p1 > self.LANE_PROB_TH:
+        left_vis  |= 1
+      if p0 > self.LANE_PROB_TH:
+        left_vis  |= 2
     return left_vis, right_vis
 
-
   def _auto_lane_change(self, ret):
-    if self.autoLaneChange == 0:
+    if not self.autoLaneChange or not self.sm.all_checks(["modelV2"]):
+      self.lanechange_wait = self.autoLaneChange
+      self.leftLaneTime = self.rightLaneTime = 0
       return
-    """
-    자동 차선변경 보조 로직
-    - 튜닝 상수 상단 집약
-    - 가드절 정리
-    - lane 가시성/타이머/토크 가압 분리
-    - 예외/누락 필드 방어
-    """
     # ===== 차선 가시성 계산 =====
     left_vis, right_vis = self._lane_visibility_bits(self.laneLineProbs)
 
-
     # “안쪽” 차선이 보이면 타이머 리셋
-    if (left_vis  & 2): self.leftLaneTime  = self.LANE_HOLD_TICKS
-    if (right_vis & 2): self.rightLaneTime = self.LANE_HOLD_TICKS
+    if (left_vis  & 2):
+      self.leftLaneTime  = self.LANE_HOLD_TICKS
+    if (right_vis & 2):
+      self.rightLaneTime = self.LANE_HOLD_TICKS
 
     # ===== 타이머 갱신 =====
     self.lanechange_wait = max(0, self.lanechange_wait - 1)
@@ -458,7 +439,7 @@ class CarStateCustom:
     steer_th = self.CS.params.STEER_THRESHOLD
 
     # ===== 상태 머신 =====
-    if self.laneChangeState == LaneChangeState.off:
+    if self.laneChangeState == self.LaneChangeState.off:
       # 양쪽 깜빡이 동시: 동기화 대기 진입
       if leftBlinker and rightBlinker:
         self.lanechange_wait = self.WAIT_SYNC_TICKS
@@ -470,10 +451,10 @@ class CarStateCustom:
         self.lanechange_wait = self.autoLaneChange
       return
 
-    if self.laneChangeState == LaneChangeState.preLaneChange:
+    if self.laneChangeState == self.LaneChangeState.preLaneChange:
       # 토크 가압 조건: 해당 방향 차선이 일정 시간 보였고(wait==0)
       if leftBlinker and self.leftLaneTime > 0 and self.lanechange_wait <= 0:
-        ret.steeringTorque =  steer_th
+        ret.steeringTorque = steer_th
         ret.steeringPressed = True
       elif rightBlinker and self.rightLaneTime > 0 and self.lanechange_wait <= 0:
         ret.steeringTorque = -steer_th
@@ -482,84 +463,59 @@ class CarStateCustom:
 
     return
 
-
   # ----------------------------
   # Vehicle state aggregation
   # ----------------------------
   def _update_vehicle_general_states(self, ret, cp, cp_cam) -> None:
     self.brakePos   = float(self._vl(cp, "E_EMS11", "Brake_Pedal_Pos", 0.0))
-    ret.engineRpmDEPRECATED = float(self._vl(cp, "E_EMS11", "N", 0.0)) # opkr
+    ret.deprecated.engineRpm = float(self._vl(cp, "E_EMS11", "N", 0.0)) # opkr
     self.Cruise_Limit_Status = int(self._vl(cp, "E_EMS11", "Cruise_Limit_Status", 0))
     self.Cruise_Limit_Target = int(self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0))
     self.is_highway = bool(self._vl(cp_cam, "LFAHDA_MFC", "HDA_Icon_State", 0))
     self.clu_Vanz   = float(self._vl(cp, "CLU11", "CF_Clu_Vanz", 0.0))  # kph
     self.clu_Main   = int(self._vl(cp, "CLU11", "CF_Clu_CruiseSwMain", 0))
 
-
-
   # ----------------------------
   # Debug / telemetry
   # ----------------------------
-  def _fill_tpms(self, tpms_msg, unit, fl, fr, rl, rr):
-    """
-    unit: 0:psi(입력값이 psi), 1:kPa, 2:bar
-    내부 표시는 psi 기준으로 통일 (필요시 UI에서 단위 라벨만 바꾸세요)
-    """
-    # kPa -> psi = * 0.1450377377
-    # bar -> psi = * 14.5037738
-    if unit == 1: # kPa -> psi
-      factor = 0.1450377377
-    elif unit == 2:  # bar -> psi
-      factor = 14.5037738
-    else:
-      factor = 1.0  # 이미 psi
-    tpms_msg.unit = unit
-    tpms_msg.fl = fl * factor
-    tpms_msg.fr = fr * factor
-    tpms_msg.rl = rl * factor
-    tpms_msg.rr = rr * factor
-
   def _send_debug(self, ret, cp):
 
-    carSCustom = car.CarState.CarSCustom.new_message()
+    carSCustom = ret.carSCustom
+    carSCustom.supportedCars = self.cars
     carSCustom.breakPos = float(self.brakePos)
     carSCustom.leadDistance = float(self.lead_distance)
     carSCustom.gapSet = int(self.gapSet)
-    carSCustom.electGearStep = self._vl(cp, "ELECT_GEAR", "Elect_Gear_Step", 0)
+    carSCustom.speedCandidateKph = self.speed_candidate_kph
+    target = getattr(self, 'button_target_kph', None)
+    age = time.monotonic_ns() - getattr(self, 'button_target_time_ns', 0)
+    following = getattr(self, 'cruiseGap', 0) > 0 and self.cruiseGap == self.gapSet
+    valid_target = (target is not None and math.isfinite(target) and 30 <= target <= 210 and
+                    0 <= age <= 200_000_000 and self.acc_active and self.cruise_set_mode != 0 and
+                    getattr(self, 'button_target_following', False) == following and
+                    (not following or self.speed_plan_valid) and
+                    not ret.brakePressed and not ret.regenBraking and not ret.gasPressed and
+                    self._current_cruise_button() == Buttons.NONE and not self.clu_Main)
+    carSCustom.buttonTargetValid = valid_target
+    carSCustom.buttonTargetKph = float(target) if valid_target else 0.0
+    carSCustom.electGearStep = int(self._vl(cp, "ELECT_GEAR", "Elect_Gear_Step", 0))
 
-    self._fill_tpms(
-      carSCustom.tpms,
-      self._vl(cp, "TPMS11", "UNIT", 0),
-      self._vl(cp, "TPMS11", "PRESSURE_FL", 0.0),
-      self._vl(cp, "TPMS11", "PRESSURE_FR", 0.0),
-      self._vl(cp, "TPMS11", "PRESSURE_RL", 0.0),
-      self._vl(cp, "TPMS11", "PRESSURE_RR", 0.0),
-    )
+    # 단위가 확인되기 전에는 원시값으로 전달하며 0은 표시 불가를 뜻한다.
+    carSCustom.tpms.fl, carSCustom.tpms.fr, carSCustom.tpms.rl, carSCustom.tpms.rr = tpms_values(cp, time.monotonic_ns())
 
-    cruise_buttons = getattr(self.CS, "prev_cruise_buttons", 0)
+    cruise_buttons = self._current_cruise_button()
     if cruise_buttons in (Buttons.CANCEL, Buttons.RES_ACCEL, Buttons.SET_DECEL):
       carSCustom.touched += 1
       if cruise_buttons == Buttons.CANCEL:
         self._cencel_button = True
-    elif self.acc_active and bool(getattr(self.CS.out, "gasPressed", False)):
+    elif self.acc_active and ret.gasPressed:
       carSCustom.touched += 1
 
-    ret.carSCustom = carSCustom
-
-    if self.menu_debug == 0:
-      return
-    # 로그 (원 포맷 유지)
-    trace1.printf1('MD={:.0f},CA={:.0f}, CB={}'.format(self.control_mode, self.controlsAllowed, self._cencel_button))
-    trace1.printf2('SA={:5.2f} , {:.0f}'.format(self.steeringAngle, int(self.mainMode_ACC) ))
-    trace1.printf3('IG={:.0f},{:.0f},{:.0f} CL={:.0f},{:.0f}'.format(
-      self._vl(cp, "E_EMS11", "IG_Reactive_Stat", 0),
-      self._vl(cp, "E_EMS11", "Gear_Change", 0),
-      self._vl(cp, "E_EMS11", "Engine_Run", 0),
-      self._vl(cp, "E_EMS11", "Cruise_Limit_Status", 0),
-      self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0),
-
-    ))
-
+    if self.menu_debug:
+      carSCustom.alertTextMsg1 = f"MD={self.control_mode} CA={self.controlsAllowed} CB={int(self._cencel_button)}"
+      carSCustom.alertTextMsg2 = f"SA={self.steeringAngle:.2f} ACC={int(self.mainMode_ACC)}"
+      ignition = self._vl(cp, "E_EMS11", "IG_Reactive_Stat", 0)
+      limit = self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0)
+      carSCustom.alertTextMsg3 = f"IG={ignition:.0f} CL={limit:.0f}"
 
   # ----------------------------
   # Public API
@@ -568,7 +524,6 @@ class CarStateCustom:
     """CruiseButtonCtrl에서 호출하는 setter (존재 가드용)"""
     self.cruise_set_speed_kph = float(set_speed_kph)
 
-
   # ----------------------------
   # Update (entry point from CarState)
   # ----------------------------
@@ -576,10 +531,8 @@ class CarStateCustom:
     # SubMaster는 여기서만 업데이트
     self._update_from_submaster()
 
-
     # Longitudinal split (OP long on/off)
     self._update_longitudinal_mode_and_speed(ret, cp, cp_cruise)
-
 
     # 원본 프레임 보관
     self.lfahda = copy.copy(self._safe_vl_map(cp_cam, "LFAHDA_MFC"))
@@ -587,8 +540,9 @@ class CarStateCustom:
 
     # 기타 값 갱신
     self._update_vehicle_general_states(ret, cp, cp_cam)
-
-
+    self.speed_candidate_kph = self.speed_candidate.update(
+      ret.gasPressed, ret.brakePressed, ret.regenBraking, cp, cp_cruise, time.monotonic_ns(),
+      blocked=self._current_cruise_button() != Buttons.NONE or bool(self.clu_Main))
 
     # LFA/Engage 관리
     self.lfa_engage(ret)

@@ -11,6 +11,7 @@ from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
+from openpilot.selfdrive.ui.custom_params import migrate_lane_change_delay, parse_custom_settings
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.hardware import HARDWARE, PC
 from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
@@ -50,6 +51,8 @@ class UIState:
 
   def _initialize(self):
     self.params = Params()
+    migrate_lane_change_delay(self.params)
+    self.custom_settings = parse_custom_settings(self.params.get("CustomParam"))
     self.sm = messaging.SubMaster(
       [
         "modelV2",
@@ -249,6 +252,7 @@ class UIState:
 
   def update_params(self) -> None:
     # For slower operations
+    self.custom_settings = parse_custom_settings(self.params.get("CustomParam"))
     # Update longitudinal control state
     CP_bytes = self.params.get("CarParamsPersistent")
     if CP_bytes is not None:
@@ -317,6 +321,11 @@ class Device:
     if self._override_interactive_timeout is not None:
       return self._override_interactive_timeout
 
+    # 주행 중에는 기존 안전 화면 시간 정책을 유지한다.
+    custom_timeout = ui_state.custom_settings["ParamAutoScreenOff"]
+    if not ui_state.ignition and custom_timeout > 0:
+      return custom_timeout * 10
+
     ignition_timeout = 10 if gui_app.big_ui() else 5
     return ignition_timeout if ui_state.ignition else 30
 
@@ -366,6 +375,8 @@ class Device:
         clipped_brightness = ((clipped_brightness + 16.0) / 116.0) ** 3.0
 
       clipped_brightness = float(np.interp(clipped_brightness, [0, 1], [BRIGHTNESS_MIN, 100]))
+
+    clipped_brightness = float(np.clip(clipped_brightness + ui_state.custom_settings["ParamBrightness"], BRIGHTNESS_MIN, 100))
 
     brightness = self._brightness_filter.update(clipped_brightness)
     gui_app.set_dim(1 - brightness / BACKLIGHT_MIN)

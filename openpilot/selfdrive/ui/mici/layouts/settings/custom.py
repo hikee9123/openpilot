@@ -1,9 +1,14 @@
+import raylib_nb as rl
+
 from openpilot.selfdrive.ui import custom_settings as settings
+from openpilot.selfdrive.ui.layouts.settings.custom import ValueControl
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.application import TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.widgets.label import gui_label
+from openpilot.system.ui.widgets.nav_widget import NavWidget
 from openpilot.system.ui.widgets.scroller import NavScroller
 
 
@@ -67,6 +72,52 @@ class LogSettings(NavScroller):
       self._usage.set_value(self._logs.usage)
 
 
+class ValuePicker(NavWidget):
+  BACK_TOUCH_AREA_PERCENTAGE = 0.3
+
+  def __init__(self, option: settings.Option):
+    super().__init__()
+    self.option = option
+    self.control = self._child(ValueControl(option))
+    self.control.set_enabled(lambda: self.enabled and not self.is_dismissing and option.editable())
+
+  def _render(self, rect):
+    gui_label(rl.Rectangle(rect.x + 12, rect.y + 32, rect.width - 24, 55), tr(self.option.title), 32, alignment=TextAlignment.CENTER)
+    self.control.render(rl.Rectangle(rect.x + 18, rect.y + 94, rect.width - 36, 120))
+
+
+class OptionButton(BigButton):
+  def __init__(self, option: settings.Option):
+    self.option = option
+    super().__init__(tr(option.title), option.label(), description=tr(option.description))
+    self.set_enabled(option.editable)
+    self.set_click_callback(lambda: gui_app.push_widget(ValuePicker(option)))
+
+  def _get_label_font_size(self):
+    return 32
+
+  def _update_state(self):
+    super()._update_state()
+    value = self.option.label()
+    if self.get_value() != value:
+      self.set_value(value)
+
+
+class OptionToggle(BigToggle):
+  def __init__(self, option: settings.Option):
+    self.option = option
+    super().__init__(tr(option.title), toggle_callback=self._change, description=tr(option.description))
+    self.set_enabled(option.editable)
+
+  def show_event(self):
+    super().show_event()
+    self.set_checked(bool(self.option.value))
+
+  def _change(self, enabled):
+    self.option.save(int(enabled))
+    self.set_checked(bool(self.option.value))
+
+
 class CustomSettingsMici(NavScroller):
   def __init__(self):
     super().__init__()
@@ -76,4 +127,10 @@ class CustomSettingsMici(NavScroller):
     logs_button.set_click_callback(lambda: gui_app.push_widget(logs))
     system_button = BigButton(tr("System"))
     system_button.set_click_callback(lambda: gui_app.push_widget(system))
+    for title, options in settings.OPTION_GROUPS:
+      panel = NavScroller()
+      panel._scroller.add_widgets([OptionToggle(o) if o.toggle else OptionButton(o) for o in options])
+      button = BigButton(tr(title))
+      button.set_click_callback(lambda page=panel: gui_app.push_widget(page))
+      self._scroller.add_widgets([button])
     self._scroller.add_widgets([logs_button, system_button])

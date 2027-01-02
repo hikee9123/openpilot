@@ -2,12 +2,13 @@ import raylib_nb as rl
 
 from openpilot.selfdrive.ui import custom_settings as settings
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-from openpilot.system.ui.widgets.list_view import ListItem, ToggleAction, button_item, text_item
+from openpilot.system.ui.widgets.label import gui_label
+from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, ToggleAction, button_item, text_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 
@@ -25,8 +26,8 @@ class PreferenceItem(ListItem[ToggleAction]):
     super().show_event()
     self.action_item.set_state(ui_state.params.get_bool(self._key))
 
-  def set_parent_rect(self, rect):
-    super().set_parent_rect(rect)
+  def set_parent_rect(self, parent_rect):
+    super().set_parent_rect(parent_rect)
     self._set_description_visible(True)
 
   def _handle_mouse_release(self, mouse_pos):
@@ -83,14 +84,66 @@ class LogSettings(Scroller):
     self._logs.update()
 
 
+class ValueControl(ItemAction):
+  def __init__(self, option: settings.Option):
+    super().__init__(width=510, enabled=option.editable)
+    self.option = option
+    self.minus = self._child(Button("-", lambda: self._step(-1), font_size=50, button_style=ButtonStyle.PILL))
+    self.plus = self._child(Button("+", lambda: self._step(1), font_size=50, button_style=ButtonStyle.PILL))
+
+  def _step(self, direction):
+    if self.enabled:
+      self.option.save(self.option.value + direction * self.option.step)
+
+  def set_touch_valid_callback(self, touch_callback):
+    super().set_touch_valid_callback(touch_callback)
+    self.minus.set_touch_valid_callback(touch_callback)
+    self.plus.set_touch_valid_callback(touch_callback)
+
+  def _render(self, rect):
+    low, high = settings.RANGES[self.option.key]
+    width = min(100, rect.width / 4)
+    y = rect.y + (rect.height - BUTTON_HEIGHT) / 2
+    self.minus.set_enabled(self.enabled and self.option.value > low)
+    self.plus.set_enabled(self.enabled and self.option.value < high)
+    self.minus.render(rl.Rectangle(rect.x, y, width, BUTTON_HEIGHT))
+    self.plus.render(rl.Rectangle(rect.x + rect.width - width, y, width, BUTTON_HEIGHT))
+    gui_label(rl.Rectangle(rect.x + width, y, rect.width - 2 * width, BUTTON_HEIGHT), self.option.label(), 36,
+              color=rl.WHITE if self.enabled else rl.GRAY, font_weight=FontWeight.MEDIUM, alignment=TextAlignment.CENTER)
+
+
+class OptionItem(ListItem):
+  def __init__(self, option: settings.Option):
+    self.option = option
+    action = ToggleAction(enabled=option.editable, callback=self._change) if option.toggle else ValueControl(option)
+    super().__init__(title=lambda: tr(option.title), description=lambda: tr(option.description), action_item=action)
+
+  def _change(self, enabled: bool):
+    self.option.save(int(enabled))
+    self.action_item.set_state(bool(self.option.value))
+
+  def show_event(self):
+    super().show_event()
+    if self.option.toggle:
+      self.action_item.set_state(bool(self.option.value))
+
+  def set_parent_rect(self, parent_rect):
+    super().set_parent_rect(parent_rect)
+    self._set_description_visible(True)
+
+  def _handle_mouse_release(self, mouse_pos):
+    pass
+
+
 class CustomSettingsLayout(Widget):
   def __init__(self):
     super().__init__()
     self._tab = 0
-    titles = (tr_noop("Log management"), tr_noop("System"))
+    titles = [title for title, _ in settings.OPTION_GROUPS] + [tr_noop("Log management"), tr_noop("System")]
     self._tabs = [self._child(Button(lambda title=title: tr(title), lambda i=i: self._select_tab(i),
                                     font_size=40, button_style=ButtonStyle.PILL)) for i, title in enumerate(titles)]
-    self._panels = (LogSettings(), BootSettings())
+    self._panels = [Scroller([OptionItem(o) for o in options], line_separator=True, spacing=0) for _, options in settings.OPTION_GROUPS]
+    self._panels.extend([LogSettings(), BootSettings()])
 
   def show_event(self):
     super().show_event()
@@ -107,7 +160,7 @@ class CustomSettingsLayout(Widget):
       self._panels[index].show_event()
 
   def _render(self, rect):
-    width = (rect.width - 12) / 2
+    width = (rect.width + 12) / len(self._tabs) - 12
     for i, button in enumerate(self._tabs):
       button.set_button_style(ButtonStyle.PRIMARY if i == self._tab else ButtonStyle.PILL)
       button.render(rl.Rectangle(rect.x + i * (width + 12), rect.y, width, 100))

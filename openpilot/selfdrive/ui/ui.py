@@ -11,6 +11,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.main import MainLayout
 from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.custom_params import populate_custom_message
 
 BIG_UI = gui_app.big_ui()
 
@@ -46,10 +47,19 @@ def main():
   else:
     MiciMainLayout()
 
-  pm = messaging.PubMaster(['uiDebug'])
+  pm = messaging.PubMaster(['uiDebug', 'uICustom'])
+  last_custom_publish = 0.0
   for should_render, frame_time, cpu_time in gui_app.render():
     extra_start = time.monotonic()
     ui_state.update()
+
+    now = time.monotonic()
+    if now - last_custom_publish >= 1.0:
+      settings = ui_state.custom_settings
+      custom_msg = messaging.new_message('uICustom', valid=True)
+      populate_custom_message(custom_msg, settings)
+      pm.send('uICustom', custom_msg)
+      last_custom_publish = now
 
     if should_render:
       # reaffine after power save offlines our core
