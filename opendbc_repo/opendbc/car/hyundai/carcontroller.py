@@ -168,8 +168,17 @@ class CarController(CarControllerBase):
       if self.cancel_counter > CANCEL_BUTTON_DELAY_FRAMES:
         can_sends.append(hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.CANCEL, self.CP))
       elif CC.cruiseControl.resume:
+        # A standstill RES request bypasses the community button state machine.
+        custom = getattr(CS, "customCS", None)
+        resume_ok = self.customCC is None or (custom is not None and not custom.cruise_set_mode)
+        if not resume_ok and custom is not None:
+          maximum = custom.driver_max_speed_kph
+          resume_ok = (CC.enabled and CS.out.cruiseState.standstill and CS.out.cruiseState.available and
+                       not CC.cruiseControl.cancel and not CS.out.brakePressed and not CS.out.regenBraking and not CS.out.gasPressed and
+                       not custom.clu_Main and CS.cruise_buttons[-1] == Buttons.NONE and custom.plan_accel_allowed and
+                       maximum is not None and custom.VSetDis <= maximum)
         # send resume at a max freq of 10Hz
-        if (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
+        if resume_ok and (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
           # send 25 messages at a time to increases the likelihood of resume being accepted
           can_sends.extend([hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)] * 25)
           if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:

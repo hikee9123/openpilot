@@ -14,6 +14,7 @@ from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
 from opendbc.custom.params_json import read_json_file
 from openpilot.common.params import Params
+from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 
 LaneChangeState = log.LaneChangeState
 
@@ -24,6 +25,7 @@ class CarStateCustom:
   # ----------------------------
   INIT_DELAY_FRAMES = 500           # 초기 5s 동안 강제 disengage
   RESUME_LONGPRESS_FRAMES = 55      # 버튼 길게 누름 임계
+  SIGNAL_TIMEOUT_NS = 300_000_000
   TARGET_MIN_KPH = 30               # SCC 세트 최소 속도
 
   # ===== 튜닝 상수 =====
@@ -56,8 +58,6 @@ class CarStateCustom:
 
     # ACC/크루즈 상태
     self.acc_active = 0
-    self.old_acc_active = 0
-    self.prev_acc_active = 0
     self.oldCruiseStateEnabled = False
     self.controlsAllowed = 0
 
@@ -65,11 +65,15 @@ class CarStateCustom:
     self.cruise_buttons_old = 0
     self.prev_cruise_btn = 0
     self.cruise_buttons_time = 0
-    self.cruise_set_speed_kph = 0.0
+    self._driver_max_kph: int | None = None
+    self._acc_started_ns = 0
+    self._cancel_pending = False
+    self._wait_button_release = True
+    self.speed_inputs_valid = False
+    self.plan_accel_allowed = False
     self.VSetDis = 0.0
     self.lead_distance = 0.0
     self.gapSet = 0
-    self._gas_pressed_prev = False
     self.speed_candidate = SpeedCandidate()
     self.speed_candidate_kph = 0
     self.button_target_kph = None
@@ -233,9 +237,12 @@ class CarStateCustom:
     self.sm.update(0)
 
     # Planner 기반 속도 (kph)
-    speeds = getattr(self.sm['longitudinalPlan'], 'speeds', [])
-    self.speed_plan_valid = bool(len(speeds) and self.sm.all_checks(['longitudinalPlan']) and
+    plan = self.sm['longitudinalPlan']
+    speeds = plan.speeds
+    live = self.sm.all_checks(['longitudinalPlan'])
+    self.speed_plan_valid = bool(len(speeds) and live and
                                  math.isfinite(float(speeds[-1])) and float(speeds[-1]) > 0.0)
+    self.plan_accel_allowed = bool(self.speed_plan_valid and not plan.shouldStop and math.isfinite(plan.aTarget) and plan.aTarget >= 0)
     self.speed_plan_kph = float(speeds[-1]) * CV.MS_TO_KPH if self.speed_plan_valid else 0.0
 
     # UI Custom
@@ -305,15 +312,15 @@ class CarStateCustom:
     else:
       # Stock SCC path
       self.mainMode_ACC = (self._vl(cp_cruise, "SCC11", "MainMode_ACC", 0) == 1)
-      self.acc_active = (self._vl(cp_cruise, "SCC12", "ACCMode", 0) != 0)
+      self.acc_active = self._vl(cp_cruise, "SCC12", "ACCMode", 0) in (1, 2)
       self.lead_distance = self._vl(cp_cruise, "SCC11", "ACC_ObjDist", 0.0)
       self.gapSet = self._vl(cp_cruise, "SCC11", "TauGapSet", 0)
       self.VSetDis = self._vl(cp_cruise, "SCC11", "VSetDis", 0.0)  # kph
 
-      if self.acc_active:
-        ret.cruiseState.speed = self._cruise_speed_button_logic(ret) * CV.KPH_TO_MS
-      else:
-        ret.cruiseState.speed = 0.0
+      self._update_driver_max(ret, cp, cp_cruise)
+      # Preserve the original stock speed and unit conversion outside custom control.
+      if self.cruise_set_mode and self.CS.is_metric:
+        ret.cruiseState.speed = (self.driver_max_speed_kph or 0) * CV.KPH_TO_MS
 
       # Only when stock main ACC is OFF, allow menu toggle via buttons
       if not self.mainMode_ACC:
@@ -339,78 +346,71 @@ class CarStateCustom:
   # ----------------------------
   # Cruise set-speed via buttons
   # ----------------------------
-  def _update_button_press_timer(self, cruise_buttons: int):
-    """RES/SET 길게 누름 카운팅"""
-    if cruise_buttons in (Buttons.RES_ACCEL, Buttons.SET_DECEL):
-      self.cruise_buttons_time += 1
-    else:
+  @property
+  def driver_max_speed_kph(self) -> int | None:
+    return self._driver_max_kph if self.speed_inputs_valid else None
+
+  def _update_driver_max(self, ret, cp, cp_cruise):
+    """Latch SCC once per session. Only physical CLU11 inputs can edit the limit."""
+    button = self._current_cruise_button()
+    self.speed_inputs_valid = False
+    if not self.mainMode_ACC or not self.acc_active:
+      self._driver_max_kph = None
+      self._acc_started_ns = 0
+      self._cancel_pending = False
+      self._wait_button_release = True
+      return
+    if button == Buttons.CANCEL:
+      self._driver_max_kph = None
+      self._cancel_pending = True
+    if self._cancel_pending:
+      return
+
+    now = time.monotonic_ns()
+    try:
+      vset_ns = cp_cruise.ts_nanos["SCC11"]["VSetDis"]
+      active_ns = cp_cruise.ts_nanos["SCC12"]["ACCMode"]
+      times = (cp.ts_nanos["CLU11"]["CF_Clu_CruiseSwState"], cp.ts_nanos["CLU11"]["CF_Clu_Vanz"], vset_ns, active_ns)
+      fresh = all(t > 0 and 0 <= now - t <= self.SIGNAL_TIMEOUT_NS for t in times)
+      if fresh and not self._acc_started_ns:
+        self._acc_started_ns = active_ns
+      fresh = fresh and vset_ns >= self._acc_started_ns
+    except (KeyError, AttributeError, AssertionError, TypeError):
+      fresh = False
+    if not (self.cruise_set_mode and self.CS.is_metric and fresh and self.TARGET_MIN_KPH <= self.VSetDis <= 210):
+      # Suspend without adopting automated SCC feedback as a new limit.
+      self._wait_button_release = True
+      return
+
+    self.speed_inputs_valid = True
+    if self._driver_max_kph is None:
+      self._driver_max_kph = min(int(self.VSetDis), V_CRUISE_MAX)
+      self._cencel_button = False
+      self._wait_button_release = True
+
+    if self._wait_button_release or self.clu_Main or ret.brakePressed or ret.regenBraking or ret.cruiseState.standstill:
+      self.prev_cruise_btn = Buttons.NONE
       self.cruise_buttons_time = 0
+      self._wait_button_release = button != Buttons.NONE
+      return
 
-  def _handle_longpress_set_vset(self) -> bool:
-    """길게 누름이면 클러스터 세트속도로 고정 (True 반환 시 처리 완료)"""
-    if self.cruise_buttons_time >= self.RESUME_LONGPRESS_FRAMES:
-      self.cruise_set_speed_kph = self.VSetDis
-      return True
-    return False
-
-  def _sync_on_gas_release(self, gas_now: bool) -> None:
-    """Gas pedal released: sync set-speed to current if difference large."""
-    if not gas_now and self._gas_pressed_prev:
-      diff = float(self.clu_Vanz) - float(self.cruise_set_speed_kph)
-      if diff >= 5.0:
-        self.cruise_set_speed_kph = max(float(self.clu_Vanz), float(self.TARGET_MIN_KPH))
-    self._gas_pressed_prev = gas_now
-
-  def _cruise_speed_button_logic(self, ret) -> float:
-    """버튼 입력 기반의 세트 속도 관리(원 로직 유지, 가드 추가)"""
-    # ACC 활성/비활성 전환 감지
-    if self.prev_acc_active != self.acc_active:
-      self.old_acc_active = self.prev_acc_active
-      self.prev_acc_active = self.acc_active
-      self._cencel_button = False
-      self.cruise_set_speed_kph = self.VSetDis
-
-    _gas_now = bool(ret.gasPressed)
-    if not self.acc_active:
-      self._gas_pressed_prev = _gas_now
-      return float(self.cruise_set_speed_kph)
-
-
-    # === 가속 페달 해제 시 현재 속도로 동기화 ===
-    self._sync_on_gas_release(_gas_now)
-
-
-    cruise_buttons = self._current_cruise_button()
-    self._update_button_press_timer(cruise_buttons)
-
-    # 길게 누름 처리
-    if self._handle_longpress_set_vset():
-      return float(self.cruise_set_speed_kph)
-
-    # 같은 버튼 반복 입력 → 무시
-    if self.prev_cruise_btn == cruise_buttons:
-      return float(self.cruise_set_speed_kph)
-    self.prev_cruise_btn = cruise_buttons
-
-    set_speed_kph = self.cruise_set_speed_kph
-
-    if cruise_buttons == Buttons.RES_ACCEL:
-      set_speed_kph = self.VSetDis + 1
-    elif cruise_buttons == Buttons.SET_DECEL:
-      self._cencel_button = False
-      # 가속 페달 중이거나 방금 ACC가 꺼져 있었다면 현재 속도로 세팅
-      if _gas_now or (not self.old_acc_active):
-        set_speed_kph = self.clu_Vanz
-      else:
-        set_speed_kph = self.VSetDis - 1
-
-    if set_speed_kph < self.TARGET_MIN_KPH:
-      set_speed_kph = self.TARGET_MIN_KPH
-
-    self.cruise_set_speed_kph = float(set_speed_kph)
-    return float(set_speed_kph)
-
-
+    # Commit short presses on release. A hold steps by five without a final one-km/h step.
+    previous = self.prev_cruise_btn
+    self.prev_cruise_btn = button
+    target = self._driver_max_kph
+    if button in (Buttons.RES_ACCEL, Buttons.SET_DECEL):
+      self.cruise_buttons_time = self.cruise_buttons_time + 1 if previous == button else 1
+      if button == Buttons.SET_DECEL and previous == Buttons.NONE and ret.gasPressed:
+        if math.isfinite(self.clu_Vanz) and self.TARGET_MIN_KPH <= self.clu_Vanz <= 210:
+          target = int(self.clu_Vanz)
+        self._wait_button_release = True
+      elif self.cruise_buttons_time % self.RESUME_LONGPRESS_FRAMES == 0:
+        target = (target // 5 + 1) * 5 if button == Buttons.RES_ACCEL else (target - 1) // 5 * 5
+    else:
+      if button == Buttons.NONE and 0 < self.cruise_buttons_time < self.RESUME_LONGPRESS_FRAMES:
+        target += 1 if previous == Buttons.RES_ACCEL else -1
+      self.cruise_buttons_time = 0
+    self._driver_max_kph = max(self.TARGET_MIN_KPH, min(target, V_CRUISE_MAX))
 
   # ----------------------------
   # Engage management (LFA/ACC)
@@ -547,10 +547,12 @@ class CarStateCustom:
     carSCustom.leadDistance = float(self.lead_distance)
     carSCustom.gapSet = int(self.gapSet)
     carSCustom.speedCandidateKph = self.speed_candidate_kph
+    maximum = self.driver_max_speed_kph if self.acc_active else None
+    carSCustom.driverMaxSpeedKph = maximum or 0
     target = getattr(self, 'button_target_kph', None)
     age = time.monotonic_ns() - getattr(self, 'button_target_time_ns', 0)
     following = getattr(self, 'cruiseGap', 0) > 0 and self.cruiseGap == self.gapSet
-    valid_target = (target is not None and math.isfinite(target) and 30 <= target <= 210 and
+    valid_target = (target is not None and maximum is not None and math.isfinite(target) and 30 <= target <= maximum and
                     0 <= age <= 200_000_000 and self.acc_active and self.cruise_set_mode != 0 and
                     getattr(self, 'button_target_following', False) == following and
                     (not following or self.speed_plan_valid) and
@@ -592,32 +594,17 @@ class CarStateCustom:
 
 
   # ----------------------------
-  # Public API
-  # ----------------------------
-  def set_cruise_speed(self, set_speed_kph: float):
-    """CruiseButtonCtrl에서 호출하는 setter (존재 가드용)"""
-    self.cruise_set_speed_kph = float(set_speed_kph)
-
-
-  # ----------------------------
   # Update (entry point from CarState)
   # ----------------------------
   def update(self, ret, CS, cp, cp_cruise, cp_cam):
     self.gas_set_cp, self.gas_set_cp_cruise = cp, cp_cruise
-    # SubMaster는 여기서만 업데이트
+    self._update_vehicle_general_states(ret, cp, cp_cam)
     self._update_from_submaster()
-
-
-    # Longitudinal split (OP long on/off)
     self._update_longitudinal_mode_and_speed(ret, cp, cp_cruise)
-
 
     # 원본 프레임 보관
     self.lfahda = copy.copy(self._safe_vl_map(cp_cam, "LFAHDA_MFC"))
     self.mdps12 = copy.copy(self._safe_vl_map(cp, "MDPS12"))
-
-    # 기타 값 갱신
-    self._update_vehicle_general_states(ret, cp, cp_cam)
 
     # 후보는 표시 전용이며 기존 크루즈 목표와 버튼 제어를 변경하지 않는다.
     self.speed_candidate_kph = self.speed_candidate.update(

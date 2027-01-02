@@ -29,6 +29,8 @@ class CarControllerCustom:
       fresh = all(t > 0 and 0 <= now_ns - t <= GasSet5.SIGNAL_TIMEOUT_NS for t in timestamps)
       speed, vset = float(clu['CF_Clu_Vanz']), float(scc11['VSetDis'])
       eligible = (fresh and custom.gas_set_5 and custom.cruise_set_mode != 0 and CC.enabled and
+                  custom.driver_max_speed_kph is not None and speed <= custom.driver_max_speed_kph and
+                  custom.plan_accel_allowed and
                   not self.CP.openpilotLongitudinalControl and CS.out.cruiseState.available and
                   not CS.out.brakePressed and not CS.out.regenBraking and
                   not CC.cruiseControl.cancel and not CC.cruiseControl.resume and

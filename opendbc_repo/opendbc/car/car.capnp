@@ -245,6 +245,7 @@ struct CarState {
     speedCandidateKph @10 :Int16; # 0이면 표시할 후보 없음
     buttonTargetKph @11 :Float32;
     buttonTargetValid @12 :Bool;
+    driverMaxSpeedKph @13 :UInt16; # 0 when no active driver limit
 
     struct Tpms {
       unit @0 :Int16;

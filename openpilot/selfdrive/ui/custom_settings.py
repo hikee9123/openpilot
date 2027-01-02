@@ -103,6 +103,14 @@ def button_target_mode(car_state):
   return bool(car_state.carSCustom.supportedCars)
 
 
+def driver_max_speed(car_state, live, enabled):
+  if live and enabled and button_target_mode(car_state):
+    maximum = car_state.carSCustom.driverMaxSpeedKph
+    if 30 <= maximum <= 145:
+      return maximum
+  return None
+
+
 def button_target_speed(car_state, live, enabled):
   """Return the active button-control target in km/h, or None when unavailable."""
   if not live or not enabled:

@@ -8,7 +8,7 @@ from openpilot.selfdrive.ui.mici.onroad.confidence_ball import SHADOW_ALPHA, SHA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade, lerp_color
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus, ChestnutState
-from openpilot.selfdrive.ui.custom_settings import button_target_mode, button_target_speed
+from openpilot.selfdrive.ui.custom_settings import button_target_mode, button_target_speed, driver_max_speed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -95,6 +95,7 @@ class HudRenderer(Widget):
     self._personality = ''
     self._show_personality = False
     self.speed: float = 0.0
+    self.driver_max = None
     self.button_target = None
     self.target_mode = False
     self.v_ego_cluster_seen: bool = False
@@ -153,14 +154,18 @@ class HudRenderer(Widget):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
       self.speed = 0.0
+      self.driver_max = None
       self.button_target = None
       self.target_mode = False
       return
 
     car_state = sm['carState']
     self.target_mode = button_target_mode(car_state)
-    self.button_target = button_target_speed(car_state, sm.all_checks(['carState', 'selfdriveState']),
-                                             sm['selfdriveState'].enabled)
+    live = sm.all_checks(['carState', 'selfdriveState'])
+    self.button_target = button_target_speed(car_state, live, sm['selfdriveState'].enabled)
+    self.driver_max = driver_max_speed(car_state, live, sm['selfdriveState'].enabled)
+    if self.driver_max is not None and not ui_state.is_metric:
+      self.driver_max *= KM_TO_MILE
 
     set_speed = car_state.vCruiseCluster
     engaged = sm['selfdriveState'].enabled
@@ -265,6 +270,13 @@ class HudRenderer(Widget):
       set_speed *= KM_TO_MILE
 
     set_speed_text = "--" if self.target_mode and set_speed is None else str(round(set_speed))
+    if self.driver_max is not None:
+      maximum = f"{tr('MAX')} {round(self.driver_max)}"
+      _draw_text(self._font_semi_bold, maximum, rl.Vector2(x + 20, y + 6), 32, alpha, rect)
+      _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 17, y + 34), 78, alpha, rect)
+      _draw_text(self._font_semi_bold, tr("Target speed"), rl.Vector2(x + 20, y + 110), 25, alpha, rect)
+      return
+
     _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 13 + 4, y + 3 - 8 - 3 + 4), FONT_SIZES.set_speed, alpha, rect)
     label = tr("Target speed") if self.target_mode else tr("MAX")
     label_size = 26 if self.target_mode else FONT_SIZES.max_speed

@@ -20,6 +20,18 @@ class FakeParams:
 
 
 class TestCustomSettings(unittest.TestCase):
+  def test_driver_maximum_is_independent_of_button_target(self):
+    from openpilot.selfdrive.ui import custom_settings
+    data = SimpleNamespace(supportedCars=['IG'], driverMaxSpeedKph=100, buttonTargetValid=False, buttonTargetKph=0)
+    state = SimpleNamespace(carSCustom=data)
+    self.assertIsNone(button_target_speed(state, True, True))
+    self.assertEqual(custom_settings.driver_max_speed(state, True, True), 100)
+    self.assertIsNone(custom_settings.driver_max_speed(state, False, True))
+    self.assertIsNone(custom_settings.driver_max_speed(state, True, False))
+    for value in (0, 29, 146):
+      data.driverMaxSpeedKph = value
+      self.assertIsNone(custom_settings.driver_max_speed(state, True, True))
+
   def test_button_target_requires_live_enabled_valid_data(self):
     data = SimpleNamespace(supportedCars=['IG'], buttonTargetValid=True, buttonTargetKph=75.4)
     state = SimpleNamespace(carSCustom=data)
