@@ -8,7 +8,7 @@ DEFAULTS = {
   "ParamAutoEngage": 30, "ParamAutoLaneChange": 0, "ParamGasSet5": 0,
   "ParamBrightness": 0, "ParamAutoScreenOff": 0,
   "ShowCarTracking": 0, "ShowDebugMessage": 0, "ShowSystemInfo": 0,
-  "tpms": 0, "ShowLeadDistance": 0, "ShowCruiseGap": 0, "ShowVehicleDiagnostics": 0, "ShowSpeedCandidate": 0,
+  "tpms": 0, "ShowLeadDistance": 0, "ShowCruiseGap": 0, "ShowVehicleDiagnostics": 0,
 }
 
 RANGES = {
@@ -17,7 +17,6 @@ RANGES = {
   "ParamBrightness": (-20, 5), "ParamAutoScreenOff": (0, 120),
   "ShowCarTracking": (0, 1), "ShowDebugMessage": (0, 1), "ShowSystemInfo": (0, 1),
   "tpms": (0, 1), "ShowLeadDistance": (0, 1), "ShowCruiseGap": (0, 1), "ShowVehicleDiagnostics": (0, 1),
-  "ShowSpeedCandidate": (0, 1),
   "ParamGasSet5": (0, 1),
 }
 
@@ -100,6 +99,21 @@ def populate_custom_message(message, settings):
   ui.autoScreenOff = settings['ParamAutoScreenOff']
 
 
+def button_target_mode(car_state):
+  return bool(car_state.carSCustom.supportedCars)
+
+
+def button_target_speed(car_state, live, enabled):
+  """Return the active button-control target in km/h, or None when unavailable."""
+  if not live or not enabled:
+    return None
+  data = car_state.carSCustom
+  target = data.buttonTargetKph
+  if button_target_mode(car_state) and data.buttonTargetValid and math.isfinite(target) and 30 <= target <= 210:
+    return target
+  return None
+
+
 def vehicle_info_lines(car_state, settings, translate=lambda text: text):
   data = car_state.carSCustom
   if len(data.supportedCars) == 0:
@@ -109,8 +123,6 @@ def vehicle_info_lines(car_state, settings, translate=lambda text: text):
     return f"{value:.0f}{unit}" if math.isfinite(value) and value > 0 else "--"
 
   lines = []
-  if settings["ShowSpeedCandidate"] and data.speedCandidateKph > 0:
-    lines.append(f"{translate('Speed candidate (preview)')} {data.speedCandidateKph} km/h")
   if settings["tpms"]:
     p = data.tpms
     lines.append(f"{translate('TPMS raw')} FL {measured(p.fl, '')}  FR {measured(p.fr, '')}")

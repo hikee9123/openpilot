@@ -71,6 +71,33 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
                             out=SimpleNamespace(brakePressed=False))
     self.assertIsNone(controller.update(None, state, 0))
 
+  def test_button_target_reports_the_state_machine_target(self):
+    controller = CruiseButtonCtrl(SimpleNamespace(openpilotLongitudinalControl=False))
+    controller.initialized = True
+    custom = SimpleNamespace(cruise_set_mode=1, acc_active=True, cruiseGap=2, gapSet=2,
+                             speed_plan_valid=True, speed_plan_kph=75.4, VSetDis=90,
+                             cruise_set_speed_kph=90)
+    out = SimpleNamespace(brakePressed=False, gasPressed=False, cruiseState=SimpleNamespace(standstill=False))
+    state = SimpleNamespace(customCS=custom, cruise_buttons=deque([Buttons.NONE]), out=out)
+    controller.update(None, state, 0)
+    self.assertEqual(controller.display_target_kph, 75.4)
+    custom.speed_plan_kph = 70
+    controller.update(None, state, 1)
+    # The in-flight button state still compares against the previous target.
+    self.assertEqual(controller.display_target_kph, 75.4)
+    custom.gapSet = 3
+    controller.update(None, state, 2)
+    self.assertIsNone(controller.display_target_kph)
+    custom.gapSet = 2
+    custom.speed_plan_valid = False
+    controller.update(None, state, 3)
+    self.assertIsNone(controller.display_target_kph)
+
+    controller.reset()
+    custom.gapSet = 3
+    controller.update(None, state, 4)
+    self.assertEqual(controller.display_target_kph, 90)
+
   def test_auto_engage_does_not_repeat_each_frame(self):
     controller = CruiseButtonCtrl(SimpleNamespace(openpilotLongitudinalControl=False))
     controller.initialized = True

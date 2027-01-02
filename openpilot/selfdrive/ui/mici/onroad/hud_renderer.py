@@ -8,6 +8,7 @@ from openpilot.selfdrive.ui.mici.onroad.confidence_ball import SHADOW_ALPHA, SHA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade, lerp_color
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus, ChestnutState
+from openpilot.selfdrive.ui.custom_settings import button_target_mode, button_target_speed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -94,6 +95,8 @@ class HudRenderer(Widget):
     self._personality = ''
     self._show_personality = False
     self.speed: float = 0.0
+    self.button_target = None
+    self.target_mode = False
     self.v_ego_cluster_seen: bool = False
     self._engaged: bool = False
     self._chestnut_fade_time: float = 0
@@ -150,9 +153,14 @@ class HudRenderer(Widget):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
       self.speed = 0.0
+      self.button_target = None
+      self.target_mode = False
       return
 
     car_state = sm['carState']
+    self.target_mode = button_target_mode(car_state)
+    self.button_target = button_target_speed(car_state, sm.all_checks(['carState', 'selfdriveState']),
+                                             sm['selfdriveState'].enabled)
 
     set_speed = car_state.vCruiseCluster
     engaged = sm['selfdriveState'].enabled
@@ -179,7 +187,7 @@ class HudRenderer(Widget):
 
     self._torque_bar.render(rect)
 
-    if self.is_cruise_set:
+    if self.is_cruise_set or self.target_mode:
       self._draw_set_speed(rect)
 
     self._draw_model_source(rect)
@@ -236,10 +244,11 @@ class HudRenderer(Widget):
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
-    visible = 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE and self._can_draw_top_icons
-    engaged = 1 - self._status.weight(UIStatus.DISENGAGED)
-    alpha = self._set_speed_alpha_filter.update(visible and not self._show_personality) * engaged
-    personality_alpha = self._personality_alpha_filter.update(visible and self._show_personality)
+    visible = (self.target_mode or 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE) and self._can_draw_top_icons
+    show_personality = self._show_personality and not self.target_mode
+    engaged = 1.0 if self.target_mode else 1 - self._status.weight(UIStatus.DISENGAGED)
+    alpha = self._set_speed_alpha_filter.update(visible and not show_personality) * engaged
+    personality_alpha = self._personality_alpha_filter.update(visible and show_personality)
     self._set_speed_alpha = max(alpha, personality_alpha)
 
     if personality_alpha > 1e-2:
@@ -251,13 +260,15 @@ class HudRenderer(Widget):
     x = rect.x
     y = rect.y
 
-    set_speed = self.set_speed
-    if self.is_cruise_set and not ui_state.is_metric:
+    set_speed = self.button_target if self.target_mode else self.set_speed
+    if set_speed is not None and not ui_state.is_metric:
       set_speed *= KM_TO_MILE
 
-    set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(set_speed))
+    set_speed_text = "--" if self.target_mode and set_speed is None else str(round(set_speed))
     _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 13 + 4, y + 3 - 8 - 3 + 4), FONT_SIZES.set_speed, alpha, rect)
-    _draw_text(self._font_semi_bold, tr("MAX"), rl.Vector2(x + 25, y + FONT_SIZES.set_speed - 7 + 4), FONT_SIZES.max_speed, alpha, rect)
+    label = tr("Target speed") if self.target_mode else tr("MAX")
+    label_size = 26 if self.target_mode else FONT_SIZES.max_speed
+    _draw_text(self._font_semi_bold, label, rl.Vector2(x + 25, y + FONT_SIZES.set_speed - 7 + 4), label_size, alpha, rect)
 
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     """Draw the current vehicle speed and unit."""

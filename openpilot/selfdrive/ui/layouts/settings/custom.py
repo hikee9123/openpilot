@@ -211,8 +211,6 @@ class CustomSettingsLayout(Widget):
              "Request engagement above this speed when the accelerator and other conditions are met."),
         _row("Accelerator SET at 5 km/h", "ParamGasSet5", 1, _toggle,
              "Request SET when accelerating past a 5 km/h boundary; requires community cruise mode."),
-        _row("Speed candidate preview", "ShowSpeedCandidate", 1, _toggle,
-             "Show the lower 5 km/h candidate after releasing the accelerator. Preview only."),
         _row("Custom lane change delay", "ParamAutoLaneChange", 50, lambda v: tr("Custom manual") if v == 0 else f"{v / 100:.1f} s",
              "Set the delay after using the turn signal."),
       ],

@@ -2,6 +2,7 @@ import raylib_nb as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
+from openpilot.selfdrive.ui.custom_settings import button_target_mode, button_target_speed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -57,6 +58,8 @@ class HudRenderer(Widget):
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
+    self.button_target = None
+    self.target_mode = False
     self.v_ego_cluster_seen: bool = False
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
@@ -70,13 +73,19 @@ class HudRenderer(Widget):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
       self.speed = 0.0
+      self.button_target = None
+      self.target_mode = False
       return
 
     car_state = sm['carState']
 
-    self.set_speed = car_state.vCruiseCluster
+    self.target_mode = button_target_mode(car_state)
+    self.button_target = button_target_speed(car_state, sm.all_checks(['carState', 'selfdriveState']),
+                                             sm['selfdriveState'].enabled)
+
+    self.set_speed = (self.button_target if self.button_target is not None else SET_SPEED_NA) if self.target_mode else car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
-    self.is_cruise_available = self.set_speed != -1
+    self.is_cruise_available = self.target_mode or self.set_speed != -1
 
     if self.is_cruise_set and not ui_state.is_metric:
       self.set_speed *= KM_TO_MILE
@@ -125,18 +134,19 @@ class HudRenderer(Widget):
       elif ui_state.status == UIStatus.OVERRIDE:
         max_color = COLORS.OVERRIDE
 
-    max_text = tr("MAX")
-    max_text_width = measure_text_cached(self._font_semi_bold, max_text, FONT_SIZES.max_speed).x
+    max_text = tr("Target speed") if self.target_mode else tr("MAX")
+    label_size = 30 if self.target_mode else FONT_SIZES.max_speed
+    max_text_width = measure_text_cached(self._font_semi_bold, max_text, label_size).x
     rl.draw_text_ex(
       self._font_semi_bold,
       max_text,
       rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + 27),
-      FONT_SIZES.max_speed,
+      label_size,
       0,
       max_color,
     )
 
-    set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(self.set_speed))
+    set_speed_text = ("--" if self.target_mode else CRUISE_DISABLED_CHAR) if not self.is_cruise_set else str(round(self.set_speed))
     speed_text_width = measure_text_cached(self._font_bold, set_speed_text, FONT_SIZES.set_speed).x
     rl.draw_text_ex(
       self._font_bold,

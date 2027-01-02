@@ -144,6 +144,9 @@ class CarController(CarControllerBase):
 
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
+      # A target is valid only when this control cycle actually selects one.
+      if self.customCC is not None and getattr(CS, "customCS", None) is not None:
+        CS.customCS.button_target_kph = None
       if (self.customCC is not None and (getattr(CS, "customCS", None) is None or not CC.enabled or
           CC.cruiseControl.cancel or CC.cruiseControl.resume or
           CS.out.brakePressed or CS.out.regenBraking or not CS.out.cruiseState.available)):

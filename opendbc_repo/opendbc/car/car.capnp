@@ -243,6 +243,8 @@ struct CarState {
     gapSet @8 :Int16;
     touched @9 :Int16;
     speedCandidateKph @10 :Int16; # 0이면 표시할 후보 없음
+    buttonTargetKph @11 :Float32;
+    buttonTargetValid @12 :Bool;
 
     struct Tpms {
       unit @0 :Int16;

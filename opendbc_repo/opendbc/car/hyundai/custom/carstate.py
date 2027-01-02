@@ -72,6 +72,9 @@ class CarStateCustom:
     self._gas_pressed_prev = False
     self.speed_candidate = SpeedCandidate()
     self.speed_candidate_kph = 0
+    self.button_target_kph = None
+    self.button_target_time_ns = 0
+    self.button_target_following = False
     self.gas_set_5 = False
     self.gas_set_cp = None
     self.gas_set_cp_cruise = None
@@ -544,6 +547,17 @@ class CarStateCustom:
     carSCustom.leadDistance = float(self.lead_distance)
     carSCustom.gapSet = int(self.gapSet)
     carSCustom.speedCandidateKph = self.speed_candidate_kph
+    target = getattr(self, 'button_target_kph', None)
+    age = time.monotonic_ns() - getattr(self, 'button_target_time_ns', 0)
+    following = getattr(self, 'cruiseGap', 0) > 0 and self.cruiseGap == self.gapSet
+    valid_target = (target is not None and math.isfinite(target) and 30 <= target <= 210 and
+                    0 <= age <= 200_000_000 and self.acc_active and self.cruise_set_mode != 0 and
+                    getattr(self, 'button_target_following', False) == following and
+                    (not following or self.speed_plan_valid) and
+                    not ret.brakePressed and not ret.regenBraking and not ret.gasPressed and
+                    self._current_cruise_button() == Buttons.NONE and not self.clu_Main)
+    carSCustom.buttonTargetValid = valid_target
+    carSCustom.buttonTargetKph = float(target) if valid_target else 0.0
     carSCustom.electGearStep = self._vl(cp, "ELECT_GEAR", "Elect_Gear_Step", 0)
 
     # 단위가 확인되기 전에는 원시값으로 전달하며 0은 표시 불가를 뜻한다.

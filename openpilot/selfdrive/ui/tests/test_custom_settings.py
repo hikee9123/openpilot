@@ -2,7 +2,7 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from openpilot.selfdrive.ui.custom_settings import (custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
+from openpilot.selfdrive.ui.custom_settings import (button_target_speed, custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
                                                    update_custom_setting, vehicle_info_lines)
 
 
@@ -20,6 +20,22 @@ class FakeParams:
 
 
 class TestCustomSettings(unittest.TestCase):
+  def test_button_target_requires_live_enabled_valid_data(self):
+    data = SimpleNamespace(supportedCars=['IG'], buttonTargetValid=True, buttonTargetKph=75.4)
+    state = SimpleNamespace(carSCustom=data)
+    self.assertEqual(button_target_speed(state, True, True), 75.4)
+    self.assertIsNone(button_target_speed(state, False, True))
+    self.assertIsNone(button_target_speed(state, True, False))
+    for value in (0, 29, 211, float('nan'), float('inf')):
+      data.buttonTargetKph = value
+      self.assertIsNone(button_target_speed(state, True, True))
+    data.buttonTargetKph = 75
+    data.buttonTargetValid = False
+    self.assertIsNone(button_target_speed(state, True, True))
+    data.buttonTargetValid = True
+    data.supportedCars = []
+    self.assertIsNone(button_target_speed(state, True, True))
+
   def test_settings_locked_while_onroad_and_gap_locked_when_off(self):
     settings = parse_custom_settings(None)
     self.assertFalse(custom_setting_editable("ParamCruiseGap", False, False, settings))
@@ -72,13 +88,9 @@ class TestCustomSettings(unittest.TestCase):
     data.supportedCars = []
     self.assertEqual(vehicle_info_lines(state, settings), [])
 
-  def test_speed_candidate_is_opt_in_and_marked_as_preview(self):
+  def test_legacy_speed_candidate_setting_does_not_show_preview(self):
     state = SimpleNamespace(carSCustom=SimpleNamespace(supportedCars=["IG"], speedCandidateKph=85))
-    settings = parse_custom_settings(None)
-    self.assertEqual(vehicle_info_lines(state, settings), [])
-    settings["ShowSpeedCandidate"] = 1
-    self.assertEqual(vehicle_info_lines(state, settings), ["Speed candidate (preview) 85 km/h"])
-    state.carSCustom.speedCandidateKph = 0
+    settings = parse_custom_settings('{"ShowSpeedCandidate":1}')
     self.assertEqual(vehicle_info_lines(state, settings), [])
 
 

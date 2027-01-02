@@ -47,6 +47,8 @@ class CruiseButtonCtrl:
     self.set_point: float = 0.0
     self.VSetDis: float = 30.0
     self._external_target_kph: Optional[float] = None
+    self.display_target_kph: Optional[float] = None
+    self._target_from_following = False
 
     # 버튼/상태/카운터
     self.btn_cnt: int = 0
@@ -284,6 +286,8 @@ class CruiseButtonCtrl:
     self.idle_cooldown_timer = 0
     self.wait_accsafety = 0
     self.last_lead_distance = 0.0
+    self.display_target_kph = None
+    self._target_from_following = False
     self._goto(State.IDLE)
 
 
@@ -293,6 +297,7 @@ class CruiseButtonCtrl:
     - 목표속도는 set_target_speed()로 외부 주입
     - openpilotLongitudinalControl 활성 시 버튼 조작 불필요
     """
+    self.display_target_kph = None
     # openpilot long 활성 시 버튼 불필요
     if self.CP.openpilotLongitudinalControl:
       return None
@@ -352,7 +357,15 @@ class CruiseButtonCtrl:
 
     # 상태 핸들러 실행 → 버튼 신호 산출
     self._prepare_set_point(CS, target)
+    if self._state == State.IDLE:
+      self._target_from_following = CS.customCS.cruiseGap > 0 and CS.customCS.cruiseGap == CS.customCS.gapSet
     handler = self._case_map[self._state]
     btn_signal = handler(CS)
+
+    # target_speed is the value currently used by the button state machine.
+    following = CS.customCS.cruiseGap > 0 and CS.customCS.cruiseGap == CS.customCS.gapSet
+    if self._target_from_following == following and self._state not in (State.STANDSTILL, State.RESUME):
+      if np.isfinite(self.target_speed) and self.MIN_SET_SPEED_KPH <= self.target_speed <= self.SETPOINT_MAX_KPH:
+        self.display_target_kph = self.target_speed
 
     return btn_signal

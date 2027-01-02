@@ -941,14 +941,8 @@ msgstr "브레이크 값"
 msgid "TPMS raw"
 msgstr "타이어 원시값"
 
-msgid "Speed candidate preview"
-msgstr "속도 후보 미리보기"
-
-msgid "Show the lower 5 km/h candidate after releasing the accelerator. Preview only."
-msgstr "가속 페달 해제 후 아래 5km/h 단위 후보를 표시합니다. 미리보기 전용입니다."
-
-msgid "Speed candidate (preview)"
-msgstr "속도 후보 (미리보기)"
+msgid "Target speed"
+msgstr "목표 속도"
 
 msgid "Accelerator SET at 5 km/h"
 msgstr "가속 중 5km/h마다 SET"

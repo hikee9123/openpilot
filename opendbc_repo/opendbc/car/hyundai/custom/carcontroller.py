@@ -58,6 +58,9 @@ class CarControllerCustom:
           can_sends.append(hyundaican.create_clu11(packer, counter, CS.clu11, Buttons.SET_DECEL, self.CP))
         return
     btn_signal = self.NC.update( CC, CS, frame )
+    CS.customCS.button_target_kph = getattr(self.NC, 'display_target_kph', None)
+    CS.customCS.button_target_following = getattr(self.NC, '_target_from_following', False)
+    CS.customCS.button_target_time_ns = time.monotonic_ns()
     if btn_signal != None:
       can_sends.extend( [hyundaican.create_clu11( packer, self.resume_cnt, CS.clu11, btn_signal, self.CP)] * 2 )
       self.resume_cnt += 1
