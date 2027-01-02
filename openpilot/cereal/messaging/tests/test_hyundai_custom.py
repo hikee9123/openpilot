@@ -1,15 +1,16 @@
 import json
 import unittest
 import time
-from collections import deque
+from collections import defaultdict, deque
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-from opendbc.car import structs
+from opendbc.can import CANPacker
+from opendbc.car import Bus, structs
 from opendbc.car.hyundai.custom.carstate import CarStateCustom
 from opendbc.car.hyundai.custom.carcontroller import CarControllerCustom
 from opendbc.car.hyundai.custom.cruisebuttonctrl import CruiseButtonCtrl
-from opendbc.car.hyundai.values import Buttons
+from opendbc.car.hyundai.values import Buttons, CAR, DBC
 from opendbc.custom.params_json import read_json_file
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
@@ -28,6 +29,8 @@ class TestDriverMaximum(unittest.TestCase):
     self.cs.customCS = self.state
     self.state.cruise_set_mode = 1
     self.state.cruiseGap = 2
+    self.state.controlsAllowed = True
+    self.out.vEgo = 25.
     self.signals = {"CLU11": {"CF_Clu_Vanz": 90, "CF_Clu_SPEED_UNIT": 0, "CF_Clu_CruiseSwState": 0},
                     "SCC11": {"MainMode_ACC": 1, "VSetDis": 100, "TauGapSet": 2}, "SCC12": {"ACCMode": 1}}
     self.tick()
@@ -113,6 +116,142 @@ class TestDriverMaximum(unittest.TestCase):
     self.tick(Buttons.RES_ACCEL)
     self.out.cruiseState.standstill = False
     self.assertEqual(self.tick(), 100)
+
+  def load_plan(self, mpc=110., ai=0.5, target=0.3, *, stop=False, model_stop=False, age=0, live=True, curve_y=0.):
+    now = time.monotonic_ns()
+    plan = log.LongitudinalPlan.new_message(speeds=[mpc / 3.6], aTarget=target, shouldStop=stop, modelMonoTime=now - age)
+    model = log.ModelDataV2.new_message()
+    model.action.desiredAcceleration = ai
+    model.action.shouldStop = model_stop
+    model.position.y = [curve_y]
+    sm = self.state.sm
+    sm.valid = {"uICustom": True}
+    sm.updated = {"uICustom": False}
+    sm.recv_time = {"uICustom": time.monotonic()}
+    sm.logMonoTime = {"modelV2": now - age, "longitudinalPlan": now}
+    sm.all_checks.side_effect = lambda services: live or "modelV2" not in services
+    sm.__getitem__.side_effect = {"longitudinalPlan": plan, "modelV2": model}.__getitem__
+    self.state.curveSpeedLimit = 70
+    self.state._update_from_submaster()
+
+  def test_ai_limit_reaches_clu11_and_debug_while_preserving_max(self):
+    self.signals["SCC11"]["VSetDis"] = 90
+    self.tick()
+    self.load_plan(ai=-1., target=-0.5)
+    self.cp.flags = 0
+    self.cs.clu11 = defaultdict(int)
+    packer = CANPacker(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN][Bus.pt])
+    controller = CarControllerCustom(self.cp)
+    cc = structs.CarControl.new_message(enabled=True)
+    sends = []
+    for frame in range(3):
+      controller.create_button_messages(packer, sends, cc, self.cs, frame)
+    self.assertEqual([(addr, data[0] & 7) for addr, data, _ in sends], [(0x4F1, Buttons.SET_DECEL)])
+    self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    data = self.out.carSCustom
+    self.assertEqual(data.driverMaxSpeedKph, 100)
+    self.assertAlmostEqual(data.buttonTargetKph, 86.4, places=4)
+    self.assertTrue(data.speedComparison.valid)
+    self.assertAlmostEqual(data.speedComparison.shadowKph, 88.2, places=4)
+
+  def test_ai_only_lowers_mpc_and_never_adds_to_it(self):
+    self.state.VSetDis = 90
+    for mpc, ai, curve, expected in ((80, -1., 0, 80), (95, 1., 0, 95), (110, 1., 0, 100),
+                                      (90, -1., 60, 80), (31, -1., 60, 30), (110, -1., 0, 86.4)):
+      with self.subTest(mpc=mpc, ai=ai, curve=curve):
+        self.load_plan(mpc, ai, curve_y=curve)
+        ctrl = CruiseButtonCtrl(self.cp)
+        ctrl.update(None, self.cs, 0)
+        ctrl.update(None, self.cs, 1)
+        self.assertEqual(ctrl.display_target_kph, expected)
+    self.out.vEgo = 75 / 3.6
+    self.load_plan(ai=-0.1)
+    for i in range(2, 20):
+      self.assertIsNone(ctrl.update(None, self.cs, i))
+    self.assertGreaterEqual(ctrl.display_target_kph, 89.6)
+
+  def test_invalid_or_stopping_inputs_interrupt_pending_press(self):
+    self.state.VSetDis = 90
+    for args in ({"ai": float("nan")}, {"target": float("nan")}, {"live": False}, {"age": 300_000_000},
+                 {"stop": True}, {"model_stop": True}, {"mpc": 0}):
+      with self.subTest(args=args):
+        self.load_plan()
+        ctrl = CruiseButtonCtrl(self.cp)
+        ctrl.update(None, self.cs, 0)
+        ctrl.update(None, self.cs, 1)
+        self.load_plan(**args)
+        self.assertFalse(self.state.plan_accel_allowed)
+        self.assertIsNone(ctrl.update(None, self.cs, 2))
+        self.assertIsNone(ctrl.display_target_kph)
+
+  def test_raise_requires_clear_plan_feedback_and_headroom(self):
+    for reason in ("vset", "ego", "cluster", "clu", "panda", "main", "ai", "target"):
+      with self.subTest(reason=reason):
+        self.state.VSetDis = 90
+        self.state.controlsAllowed, self.state.clu_Main = True, False
+        self.out.vEgo, self.out.vEgoCluster, self.state.clu_Vanz = 25., 25., 90.
+        self.load_plan()
+        ctrl = CruiseButtonCtrl(self.cp)
+        ctrl.update(None, self.cs, 0)
+        ctrl.update(None, self.cs, 1)
+        if reason == "vset":
+          self.state.VSetDis = 100
+        elif reason == "ego":
+          self.out.vEgo = 100 / 3.6
+        elif reason == "cluster":
+          self.out.vEgoCluster = 100 / 3.6
+        elif reason == "clu":
+          self.state.clu_Vanz = 100
+        elif reason == "panda":
+          self.state.controlsAllowed = False
+        elif reason == "main":
+          self.state.clu_Main = True
+        elif reason == "ai":
+          self.load_plan(ai=-1.)
+        else:
+          self.load_plan(target=-0.1)
+        for i in range(2, 20):
+          self.assertNotEqual(ctrl.update(None, self.cs, i), Buttons.RES_ACCEL)
+
+  def test_no_repeat_acceleration_until_scc_changes(self):
+    self.state.VSetDis = 95
+    self.load_plan()
+    ctrl = CruiseButtonCtrl(self.cp)
+    self.assertEqual([ctrl.update(None, self.cs, i) for i in range(60)].count(Buttons.RES_ACCEL), 1)
+    self.state.VSetDis = 96
+    self.assertEqual([ctrl.update(None, self.cs, i) for i in range(60, 80)].count(Buttons.RES_ACCEL), 1)
+    self.state.VSetDis = 100
+    for i in range(80, 100):
+      self.assertIsNone(ctrl.update(None, self.cs, i))
+
+  def test_interrupted_accel_does_not_wait_for_nonexistent_feedback(self):
+    self.state.VSetDis = 90
+    self.load_plan()
+    ctrl = CruiseButtonCtrl(self.cp)
+    ctrl.update(None, self.cs, 0)
+    ctrl.update(None, self.cs, 1)
+    self.load_plan(target=-0.5)
+    self.assertIsNone(ctrl.update(None, self.cs, 2))
+    self.load_plan()
+    self.assertEqual([ctrl.update(None, self.cs, i) for i in range(3, 30)].count(Buttons.RES_ACCEL), 1)
+
+  def test_automatic_set_and_res_are_rechecked_at_the_can_boundary(self):
+    self.cp.flags = 0
+    self.cs.clu11 = defaultdict(int, CF_Clu_AliveCnt1=8)
+    packer = CANPacker(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN][Bus.pt])
+    controller = CarControllerCustom(self.cp)
+    cc = structs.CarControl.new_message(enabled=True)
+    self.load_plan()
+    for vset, ego, expected in ((95, 90, [Buttons.RES_ACCEL]), (96, 100, []), (100, 90, []), (101, 90, [Buttons.SET_DECEL])):
+      with self.subTest(vset=vset, ego=ego):
+        self.state.VSetDis = vset
+        self.out.vEgo = ego / 3.6
+        sends = []
+        for frame in range(30):
+          controller.create_button_messages(packer, sends, cc, self.cs, frame)
+        self.assertEqual([data[0] & 7 for _, data, _ in sends], expected)
+        for _, data, _ in sends:
+          self.assertEqual(data[3] >> 4, 9)
 
   def test_unlinked_gap_and_one_kph_above_limit(self):
     self.signals["SCC11"].update(VSetDis=101, TauGapSet=3)
@@ -292,10 +431,10 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     cp = SimpleNamespace(vl={'CLU11': clu, 'SCC11': scc11, 'SCC12': scc12}, ts_nanos={
       'CLU11': dict.fromkeys(clu, now), 'SCC11': dict.fromkeys(scc11, now), 'SCC12': dict.fromkeys(scc12, now),
       'E_EMS11': {'CR_Vcu_AccPedDep_Pos': now}, 'TCS13': {'DriverOverride': now}})
-    custom = SimpleNamespace(gas_set_cp=cp, gas_set_cp_cruise=cp, gas_set_5=True, cruise_set_mode=1,
+    custom = SimpleNamespace(gas_set_cp=cp, gas_set_cp_cruise=cp, gas_set_5=True, cruise_set_mode=1, VSetDis=82, clu_Vanz=85.5,
                              driver_max_speed_kph=90, plan_accel_allowed=True, controlsAllowed=True, sm=SimpleNamespace(all_checks=lambda _: True))
     state = SimpleNamespace(customCS=custom, clu11={'CF_Clu_AliveCnt1': 7},
-                            out=SimpleNamespace(gasPressed=False, brakePressed=False, regenBraking=False,
+                            out=SimpleNamespace(gasPressed=False, brakePressed=False, regenBraking=False, vEgo=23., vEgoCluster=23.,
                                                 cruiseState=SimpleNamespace(available=True)))
     cc = SimpleNamespace(enabled=True, cruiseControl=SimpleNamespace(cancel=False, resume=False))
     sends = []
@@ -314,6 +453,12 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
       custom.driver_max_speed_kph = 85
       self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
       custom.driver_max_speed_kph = 90
+      state.out.vEgo = 25.
+      self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
+      state.out.vEgo = 23.
+      clu['CF_Clu_Vanz'] = 90.
+      self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
+      clu['CF_Clu_Vanz'] = 85.5
       custom.plan_accel_allowed = False
       self.assertFalse(controller._gas_set_allowed(cc, state, now)[0])
       custom.plan_accel_allowed = True
@@ -335,10 +480,10 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
   def test_button_target_reports_the_state_machine_target(self):
     controller = CruiseButtonCtrl(SimpleNamespace(openpilotLongitudinalControl=False))
     controller.initialized = True
-    custom = SimpleNamespace(cruise_set_mode=1, acc_active=True, cruiseGap=2, gapSet=2,
+    custom = SimpleNamespace(cruise_set_mode=1, acc_active=True, cruiseGap=2, gapSet=2, controlsAllowed=True, clu_Main=False, ai_accel=0.,
                              speed_plan_valid=True, speed_plan_kph=75.4, VSetDis=90,
                              driver_max_speed_kph=90, plan_accel_allowed=True)
-    out = SimpleNamespace(brakePressed=False, gasPressed=False, cruiseState=SimpleNamespace(standstill=False))
+    out = SimpleNamespace(brakePressed=False, gasPressed=False, vEgo=25., standstill=False, cruiseState=SimpleNamespace(standstill=False))
     state = SimpleNamespace(customCS=custom, cruise_buttons=deque([Buttons.NONE]), out=out)
     controller.update(None, state, 0)
     self.assertEqual(controller.display_target_kph, 75.4)
@@ -371,11 +516,13 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
   def test_speed_plan_requires_valid_live_message(self):
     state = object.__new__(CarStateCustom)
     model = SimpleNamespace(meta=SimpleNamespace(laneChangeState=0), laneLineProbs=[],
-                            action=SimpleNamespace(desiredCurvature=0.0), position=None)
+                            action=SimpleNamespace(desiredCurvature=0.0, desiredAcceleration=0.5, shouldStop=False), position=None)
     sm = MagicMock()
     sm.updated = {"uICustom": False}
     sm.valid = {"uICustom": False}
-    plan = SimpleNamespace(speeds=[20.0], aTarget=0.5, shouldStop=False)
+    now = time.monotonic_ns()
+    sm.logMonoTime = {"modelV2": now, "longitudinalPlan": now}
+    plan = SimpleNamespace(speeds=[20.0], aTarget=0.5, shouldStop=False, modelMonoTime=now)
     sm.__getitem__ = Mock(side_effect=lambda key: {"longitudinalPlan": plan, "modelV2": model}[key])
     state.sm = sm
     state.CP = SimpleNamespace(wheelbase=2.8)

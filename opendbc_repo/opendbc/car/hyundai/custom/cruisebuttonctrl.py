@@ -1,7 +1,35 @@
 from enum import Enum
 from typing import Callable, Optional, Dict
 import numpy as np
+from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import Buttons
+
+
+AI_DECEL_DEADBAND = 0.05  # m/s²
+AI_HORIZON_S = 1.0
+
+
+def can_raise_set_speed(CS) -> bool:
+  """Check every automatic RES and pedal SET against the current driver limit."""
+  custom = CS.customCS
+  maximum = custom.driver_max_speed_kph
+  # Allow for float32 rounding when converting an exact MAX back from m/s.
+  return bool(maximum is not None and custom.controlsAllowed and custom.plan_accel_allowed and
+              30 <= custom.VSetDis <= maximum - 1 and 0 <= custom.clu_Vanz < maximum and
+              0 <= CS.out.vEgo * CV.MS_TO_KPH < maximum - 0.001 and
+              0 <= CS.out.vEgoCluster * CV.MS_TO_KPH < maximum - 0.001)
+
+
+def following_target_kph(custom, v_ego: float) -> float:
+  """Use the curve-adjusted MPC speed as the base. AI can only lower it."""
+  target = custom.speed_plan_kph
+  if custom.ai_accel < -AI_DECEL_DEADBAND:
+    # Limit the extra drop to one second of AI deceleration even if a slow
+    # lead has already brought the vehicle far below the SCC set speed.
+    reference = max(v_ego * CV.MS_TO_KPH, custom.VSetDis)
+    ai_limit = reference + custom.ai_accel * AI_HORIZON_S * CV.MS_TO_KPH
+    target = min(target, custom.VSetDis, ai_limit)
+  return min(custom.driver_max_speed_kph, max(CruiseButtonCtrl.MIN_SET_SPEED_KPH, round(target, 1)))
 
 
 class State(Enum):
@@ -19,7 +47,6 @@ class CruiseButtonCtrl:
   # ----------------------------
   MIN_SET_SPEED_KPH = 30.0
 
-  WAIT_PRESS_FRAMES = 5
   WAIT_NONE_FRAMES = 6
   STANDSTILL_RESUME_PRESS = 5
   IDLE_COOLDOWN_FRAMES = 100
@@ -61,7 +88,7 @@ class CruiseButtonCtrl:
 
 
     # 타이머/보조
-    self.waittime_press: int = self.WAIT_PRESS_FRAMES
+    self._pending_press: tuple[float, int] | None = None
     self.waittime_none: int = self.WAIT_NONE_FRAMES
     self.idle_cooldown_timer: int = 0
     self.wait_accsafety: int = 0
@@ -86,7 +113,7 @@ class CruiseButtonCtrl:
       self.last_lead_distance = 0.0
       return self._goto(State.STANDSTILL)
 
-    if delta >= (1.0 + self.EPS_KPH + self.DELTA_HYST_KPH):
+    if delta >= (1.0 + self.EPS_KPH + self.DELTA_HYST_KPH) and can_raise_set_speed(CS):
       return self._goto(State.ACCEL)
     if self.VSetDis > CS.customCS.driver_max_speed_kph or delta <= (-1.0 - self.EPS_KPH - self.DELTA_HYST_KPH):
       return self._goto(State.DECEL)
@@ -94,17 +121,13 @@ class CruiseButtonCtrl:
 
   def _case_acc(self, CS) -> Optional[Buttons]:
     """가속 버튼 누르기"""
-    self.btn_cnt += 1
-    if self.VSetDis >= self.target_speed - self.EPS_KPH or self.btn_cnt > self.waittime_press:
-      self.btn_cnt = 0
+    if self.VSetDis >= self.target_speed - self.EPS_KPH:
       return self._goto(State.HOLD_NONE)
     return Buttons.RES_ACCEL
 
   def _case_dec(self, CS) -> Optional[Buttons]:
     """감속 버튼 누르기"""
-    self.btn_cnt += 1
-    if self.VSetDis <= self.target_speed + self.EPS_KPH or self.btn_cnt > self.waittime_press:
-      self.btn_cnt = 0
+    if self.VSetDis <= self.target_speed + self.EPS_KPH:
       return self._goto(State.HOLD_NONE)
     return Buttons.SET_DECEL
 
@@ -245,6 +268,7 @@ class CruiseButtonCtrl:
 
     # ACC 꺼짐
     if not self._is_acc_on(CS):
+      self._pending_press = None
       self._goto(State.IDLE)
       if self.wait_accsafety > 0:
         self.wait_accsafety -= 1
@@ -270,27 +294,38 @@ class CruiseButtonCtrl:
     maximum = custom.driver_max_speed_kph
     following = custom.cruiseGap > 0 and custom.cruiseGap == custom.gapSet
     if (maximum is None or CS.out.gasPressed or (following and not custom.speed_plan_valid) or
+        not custom.controlsAllowed or custom.clu_Main or (CS.out.standstill and not CS.out.cruiseState.standstill) or
         (self._state != State.IDLE and following != self._target_from_following)):
       self.reset()
       return None
 
     plan_kph = custom.speed_plan_kph if following else maximum
-    if not np.isfinite(plan_kph) or not self.MIN_SET_SPEED_KPH <= custom.VSetDis <= self.VSET_MAX:
+    if (not np.isfinite(plan_kph) or not self.MIN_SET_SPEED_KPH <= custom.VSetDis <= self.VSET_MAX or
+        not np.isfinite(CS.out.vEgo) or (following and not np.isfinite(custom.ai_accel))):
       self.reset()
       return None
 
     # Re-evaluate on every tick, including a press already in progress.
     self.VSetDis = custom.VSetDis
-    self.target_speed = min(maximum, max(self.MIN_SET_SPEED_KPH, round(plan_kph, 1)))
+    if self._pending_press is not None and self.VSetDis != self._pending_press[0]:
+      self._pending_press = None
+    self.target_speed = following_target_kph(custom, CS.out.vEgo) if following else maximum
     self._target_from_following = following
     if ((self._state in (State.STANDSTILL, State.RESUME) and not CS.out.cruiseState.standstill) or
         (self._state in (State.ACCEL, State.DECEL) and CS.out.cruiseState.standstill)):
       self.reset()
       return None
     btn_signal = self._case_map[self._state](CS)
-    if btn_signal == Buttons.RES_ACCEL and (not custom.plan_accel_allowed or self.VSetDis >= maximum):
+    if btn_signal == Buttons.RES_ACCEL and not can_raise_set_speed(CS):
       self.reset()
       return None
+    if btn_signal is not None and self._state in (State.ACCEL, State.DECEL):
+      # Record only accepted requests. Wait for SCC feedback before repeating.
+      self._goto(State.HOLD_NONE)
+      if self._pending_press == (self.VSetDis, btn_signal):
+        btn_signal = None
+      else:
+        self._pending_press = (self.VSetDis, btn_signal)
     if self._state not in (State.STANDSTILL, State.RESUME):
       self.display_target_kph = self.target_speed
     return btn_signal

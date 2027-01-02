@@ -10,6 +10,7 @@ from opendbc.car import structs as car
 from openpilot.cereal import log
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import CAR, Buttons
+from opendbc.car.hyundai.custom.cruisebuttonctrl import AI_DECEL_DEADBAND, following_target_kph
 from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
 from opendbc.custom.params_json import read_json_file
@@ -26,6 +27,7 @@ class CarStateCustom:
   INIT_DELAY_FRAMES = 500           # 초기 5s 동안 강제 disengage
   RESUME_LONGPRESS_FRAMES = 55      # 버튼 길게 누름 임계
   SIGNAL_TIMEOUT_NS = 300_000_000
+  PLAN_TIMEOUT_NS = 200_000_000  # four model periods
   TARGET_MIN_KPH = 30               # SCC 세트 최소 속도
   SHADOW_HORIZON_S = 1.0
   SHADOW_ACCEL_DEADBAND = 0.05      # m/s², comparison only
@@ -73,6 +75,7 @@ class CarStateCustom:
     self._wait_button_release = True
     self.speed_inputs_valid = False
     self.plan_accel_allowed = False
+    self.ai_accel = 0.0
     self.VSetDis = 0.0
     self.lead_distance = 0.0
     self.gapSet = 0
@@ -223,7 +226,7 @@ class CarStateCustom:
 
   def _update_controls_allowed(self):
     """pandaStates 기반 제어 허용 플래그 업데이트"""
-    self.controlsAllowed = 1 if any(ps.controlsAllowed for ps in self.sm['pandaStates']) else 0
+    self.controlsAllowed = int(self.sm.all_checks(['pandaStates']) and any(ps.controlsAllowed for ps in self.sm['pandaStates']))
 
   def _current_cruise_button(self):
     # 현재 차량 상태는 버튼 입력을 deque에 보관한다.
@@ -241,10 +244,17 @@ class CarStateCustom:
     # Planner 기반 속도 (kph)
     plan = self.sm['longitudinalPlan']
     speeds = plan.speeds
-    live = self.sm.all_checks(['longitudinalPlan'])
-    self.speed_plan_valid = bool(len(speeds) and live and
-                                 math.isfinite(float(speeds[-1])) and float(speeds[-1]) > 0.0)
-    self.plan_accel_allowed = bool(self.speed_plan_valid and not plan.shouldStop and math.isfinite(plan.aTarget) and plan.aTarget >= 0)
+    mdl = self.sm['modelV2']
+    now = time.monotonic_ns()
+    live = self.sm.all_checks(['longitudinalPlan', 'modelV2'])
+    # Check the model used for the plan as well as the latest independent AI action.
+    self.speed_plan_valid = bool(live and len(speeds) and math.isfinite(speeds[-1]) and speeds[-1] > 0 and
+                                 all(0 <= now - ts <= self.PLAN_TIMEOUT_NS for ts in
+                                     (plan.modelMonoTime, self.sm.logMonoTime['longitudinalPlan'], self.sm.logMonoTime['modelV2'])) and
+                                 math.isfinite(plan.aTarget) and math.isfinite(mdl.action.desiredAcceleration) and
+                                 not plan.shouldStop and not mdl.action.shouldStop)
+    self.ai_accel = float(mdl.action.desiredAcceleration) if self.speed_plan_valid else 0.0
+    self.plan_accel_allowed = bool(self.speed_plan_valid and plan.aTarget >= 0 and self.ai_accel >= -AI_DECEL_DEADBAND)
     self.speed_plan_kph = float(speeds[-1]) * CV.MS_TO_KPH if self.speed_plan_valid else 0.0
 
     # UI Custom
@@ -272,7 +282,6 @@ class CarStateCustom:
 
 
     # 모델 곡률/이격
-    mdl = self.sm['modelV2']
     self.model_v2 = mdl
     self.laneChangeState = getattr(mdl.meta, 'laneChangeState', None)
     self.laneLineProbs = list(getattr(mdl, 'laneLineProbs', []))
@@ -549,10 +558,10 @@ class CarStateCustom:
         not math.isfinite(ret.vEgo) or ret.vEgo <= 0 or not self.TARGET_MIN_KPH <= self.VSetDis <= 210):
       return
 
-    # Button feedback comes from the preceding control cycle. Skip transitions
-    # until the reported target agrees with the current curve-adjusted plan.
+    # Compare against the actual AI-limited button target, keeping the original
+    # MPC ceiling for the independent aTarget projection.
     ceiling = min(data.driverMaxSpeedKph, max(self.TARGET_MIN_KPH, round(self.speed_plan_kph, 1)))
-    if not math.isclose(ceiling, data.buttonTargetKph, abs_tol=0.001):
+    if not math.isclose(following_target_kph(self, ret.vEgo), data.buttonTargetKph, abs_tol=0.001):
       return
 
     projected = (ret.vEgo + accel * self.SHADOW_HORIZON_S) * CV.MS_TO_KPH

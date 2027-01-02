@@ -4,6 +4,7 @@ from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, structs
 from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
+from opendbc.car.hyundai.custom.cruisebuttonctrl import can_raise_set_speed
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
 from opendbc.car.interfaces import CarControllerBase
@@ -173,11 +174,9 @@ class CarController(CarControllerBase):
         custom = getattr(CS, "customCS", None)
         resume_ok = self.customCC is None or (custom is not None and not custom.cruise_set_mode)
         if not resume_ok and custom is not None:
-          maximum = custom.driver_max_speed_kph
           resume_ok = (CC.enabled and CS.out.cruiseState.standstill and CS.out.cruiseState.available and
                        not CC.cruiseControl.cancel and not CS.out.brakePressed and not CS.out.regenBraking and not CS.out.gasPressed and
-                       not custom.clu_Main and CS.cruise_buttons[-1] == Buttons.NONE and custom.plan_accel_allowed and
-                       maximum is not None and custom.VSetDis <= maximum)
+                       not custom.clu_Main and CS.cruise_buttons[-1] == Buttons.NONE and can_raise_set_speed(CS))
         # send resume at a max freq of 10Hz
         if resume_ok and (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
           # send 25 messages at a time to increases the likelihood of resume being accepted
