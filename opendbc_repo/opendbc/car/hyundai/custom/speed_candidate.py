@@ -7,7 +7,7 @@ CANDIDATE_TIMEOUT_NS = 5_000_000_000
 
 
 class SpeedCandidate:
-  """페달 해제 시 표시할 후보만 계산한다. 제어 목표나 CAN 송신에는 사용하지 않는다."""
+
 
   def __init__(self):
     self.gas_prev = False
