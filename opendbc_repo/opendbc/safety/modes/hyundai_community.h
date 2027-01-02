@@ -81,11 +81,6 @@ static bool hyundai_community_stock_passthrough(void) {
   return hyundai_community_stock_passthrough_at(microsecond_timer_get());
 }
 
-static bool hyundai_community_use_stock_mdps12(void) {
-  // interface.py에서 그랜저 IG HEV 순정 SCC에 선택하는 Community 설정.
-  return safety_setup.current_safety_param == 2U;
-}
-
 static bool hyundai_community_is_generated_msg(const CANPacket_t *msg) {
   return (msg->addr == 0x340U) || (msg->addr == 0x4F1U) || (msg->addr == 0x485U) ||
          (msg->addr == 0x251U) || (msg->addr == 0x420U) || (msg->addr == 0x421U) ||
@@ -247,8 +242,8 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
-  // 순정으로 전달하는 LFAHDA_MFC와 MDPS12는 호스트 대체 송신을 차단한다.
-  if ((msg->addr == 0x485U) || ((msg->addr == 0x251U) && hyundai_community_use_stock_mdps12())) {
+  // IG HEV 순정 SCC는 MAIN 상태와 관계없이 호스트의 MDPS12 대체 송신을 금지한다.
+  if ((msg->addr == 0x485U) || ((msg->addr == 0x251U) && (safety_setup.current_safety_param == 2U))) {
     return false;
   }
 
@@ -411,9 +406,9 @@ static bool hyundai_community_fwd_hook(int bus_num, int addr) {
 
   bool blocked = true;
 
-  // IG HEV는 MAIN ON 중에도 순정 MDPS12를 차체에서 카메라로 그대로 전달한다.
+  // 순정 통과 모드가 아니면 차체의 MDPS12를 카메라로 전달하지 않는다.
   if (bus_num == 0) {
-    blocked = (addr == 0x251) && !hyundai_community_use_stock_mdps12();
+    blocked = (addr == 0x251);
   }
   if ((bus_num == 2) && (addr != 0x340)) {
     blocked = false;
