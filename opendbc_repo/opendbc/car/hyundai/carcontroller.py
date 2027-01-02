@@ -4,7 +4,7 @@ from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, structs
 from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
-from opendbc.car.hyundai.custom.cruisebuttonctrl import can_raise_set_speed
+from opendbc.car.hyundai.custom.cruisebuttonctrl import can_resume
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
 from opendbc.car.interfaces import CarControllerBase
@@ -171,18 +171,26 @@ class CarController(CarControllerBase):
         can_sends.append(hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.CANCEL, self.CP))
       elif CC.cruiseControl.resume:
         # A standstill RES request bypasses the community button state machine.
-        custom = getattr(CS, "customCS", None)
-        resume_ok = self.customCC is None or (custom is not None and not custom.cruise_set_mode)
-        if not resume_ok and custom is not None:
-          resume_ok = (CC.enabled and CS.out.cruiseState.standstill and CS.out.cruiseState.available and
-                       not CC.cruiseControl.cancel and not CS.out.brakePressed and not CS.out.regenBraking and not CS.out.gasPressed and
-                       not custom.clu_Main and CS.cruise_buttons[-1] == Buttons.NONE and can_raise_set_speed(CS))
+        custom = getattr(CS, "customCS", None) if self.customCC is not None else None
+        # A missing UI heartbeat also sets cruise_set_mode to zero. Only an
+        # explicit, live OFF setting may use the stock resume path.
+        resume_ok = self.customCC is None
+        if custom is not None and custom.cruise_settings_valid and not custom.scc_button_failed:
+          resume_ok = not custom.cruise_set_mode or (
+            CC.enabled and CS.out.cruiseState.available and not CC.cruiseControl.cancel and
+            not CS.out.brakePressed and not CS.out.regenBraking and not CS.out.gasPressed and
+            not custom.clu_Main and CS.cruise_buttons[-1] == Buttons.NONE and can_resume(CS))
         # send resume at a max freq of 10Hz
         if resume_ok and (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
-          # send 25 messages at a time to increases the likelihood of resume being accepted
-          can_sends.extend([hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)] * 25)
-          if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
+          msg = hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)
+          if custom is not None and custom.cruise_set_mode:
+            can_sends.append(msg)
+            custom.standstill_resume_sent = True
             self.last_button_frame = self.frame
+          else:
+            can_sends.extend([msg] * 25)
+            if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
+              self.last_button_frame = self.frame
       elif (self.customCC is not None and getattr(CS, "customCS", None) is not None and
             CS.out.cruiseState.available and not CC.cruiseControl.cancel and
             not CS.out.brakePressed and not CS.out.regenBraking):

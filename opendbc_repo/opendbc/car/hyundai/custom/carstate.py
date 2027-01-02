@@ -76,6 +76,11 @@ class CarStateCustom:
     self._cancel_pending = False
     self._wait_button_release = True
     self.speed_inputs_valid = False
+    self.cruise_settings_valid = False
+    self.scc_vset_ns = 0
+    self.scc_button_failed = False
+    self.pending_speed_press = None
+    self.standstill_resume_sent = False
     self.plan_accel_allowed = False
     self.ai_accel = 0.0
     self.VSetDis = 0.0
@@ -276,7 +281,8 @@ class CarStateCustom:
       if getattr(self, 'autoLaneChange', None) != alc: self.autoLaneChange = alc
 
     # 설정 송신이 끊기면 기존 자동 제어 설정을 계속 사용하지 않는다.
-    if not self.sm.valid['uICustom'] or time.monotonic() - self.sm.recv_time['uICustom'] > 3.0:
+    self.cruise_settings_valid = self.sm.valid['uICustom'] and 0 <= time.monotonic() - self.sm.recv_time['uICustom'] <= 3.0
+    if not self.cruise_settings_valid:
       self.cruise_set_mode = 0
       self.autoEngage = 30
       self.autoLaneChange = 0
@@ -408,7 +414,12 @@ class CarStateCustom:
     """Latch SCC once per session. Only physical CLU11 inputs can edit the limit."""
     button = self._current_cruise_button()
     self.speed_inputs_valid = False
+    self.scc_vset_ns = 0
+    if not self.acc_active or not self.mainMode_ACC or not ret.cruiseState.standstill:
+      self.standstill_resume_sent = False
     if not self.mainMode_ACC or not self.acc_active:
+      self.pending_speed_press = None
+      self.scc_button_failed = False
       if self._acc_started_ns:
         self._reset_max_press()
       self._driver_max_kph = None
@@ -458,6 +469,9 @@ class CarStateCustom:
       return
 
     self.speed_inputs_valid = True
+    self.scc_vset_ns = vset_ns
+    if button != Buttons.NONE or self.clu_Main:
+      self.pending_speed_press = None
     if self._driver_max_kph is None:
       self._driver_max_kph = self.preset_max_kph or min(int(self.VSetDis), V_CRUISE_MAX)
       self.clear_max_preset()
@@ -660,13 +674,16 @@ class CarStateCustom:
     carSCustom.speedCandidateKph = self.speed_candidate_kph
     maximum = self.driver_max_speed_kph if self.acc_active else None
     carSCustom.driverMaxSpeedKph = maximum or 0
+    carSCustom.sccButtonFailed = self.acc_active and self.scc_button_failed
+    carSCustom.sccAboveMax = maximum is not None and self.VSetDis > maximum
     if not self.acc_active:
       carSCustom.presetMaxSpeedKph = self.preset_max_kph or (self.TARGET_MIN_KPH if self.preset_editing else 0)
       carSCustom.presetEditing = self.preset_editing
     target = getattr(self, 'button_target_kph', None)
     age = time.monotonic_ns() - getattr(self, 'button_target_time_ns', 0)
     following = getattr(self, 'cruiseGap', 0) > 0 and self.cruiseGap == self.gapSet
-    valid_target = (target is not None and maximum is not None and math.isfinite(target) and 30 <= target <= maximum and
+    valid_target = (target is not None and maximum is not None and not self.scc_button_failed and
+                    math.isfinite(target) and 30 <= target <= maximum and
                     0 <= age <= 200_000_000 and self.acc_active and self.cruise_set_mode != 0 and
                     getattr(self, 'button_target_following', False) == following and
                     (not following or self.speed_plan_valid) and

@@ -1,3 +1,5 @@
+import time
+from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional, Dict
 import numpy as np
@@ -9,15 +11,24 @@ AI_DECEL_DEADBAND = 0.05  # m/s²
 AI_HORIZON_S = 1.0
 
 
-def can_raise_set_speed(CS) -> bool:
+def can_raise_set_speed(CS, steps: int = 1) -> bool:
   """Check every automatic RES and pedal SET against the current driver limit."""
   custom = CS.customCS
   maximum = custom.driver_max_speed_kph
   # Allow for float32 rounding when converting an exact MAX back from m/s.
-  return bool(maximum is not None and custom.controlsAllowed and custom.plan_accel_allowed and
-              30 <= custom.VSetDis <= maximum - 1 and 0 <= custom.clu_Vanz < maximum and
-              0 <= CS.out.vEgo * CV.MS_TO_KPH < maximum - 0.001 and
-              0 <= CS.out.vEgoCluster * CV.MS_TO_KPH < maximum - 0.001)
+  if maximum is None or custom.scc_button_failed or not custom.controlsAllowed or not custom.plan_accel_allowed:
+    return False
+  # Leave headroom for a delayed first request when retrying an increase.
+  limit = maximum - (steps - 1)
+  return bool(30 <= custom.VSetDis <= maximum - steps and 0 <= custom.clu_Vanz < limit and
+              0 <= CS.out.vEgo * CV.MS_TO_KPH < limit - 0.001 and
+              0 <= CS.out.vEgoCluster * CV.MS_TO_KPH < limit - 0.001)
+
+
+def can_resume(CS) -> bool:
+  # The lead-distance and cruiseControl.resume paths share one press per stop.
+  return (CS.out.cruiseState.standstill and not CS.customCS.standstill_resume_sent and
+          CS.customCS.pending_speed_press is None and can_raise_set_speed(CS))
 
 
 def following_target_kph(custom, v_ego: float) -> float:
@@ -30,6 +41,14 @@ def following_target_kph(custom, v_ego: float) -> float:
     ai_limit = reference + custom.ai_accel * AI_HORIZON_S * CV.MS_TO_KPH
     target = min(target, custom.VSetDis, ai_limit)
   return min(custom.driver_max_speed_kph, max(CruiseButtonCtrl.MIN_SET_SPEED_KPH, round(target, 1)))
+
+
+@dataclass(frozen=True)
+class PendingSpeedPress:
+  vset: float
+  button: int
+  sent_ns: int
+  attempts: int
 
 
 class State(Enum):
@@ -48,7 +67,10 @@ class CruiseButtonCtrl:
   MIN_SET_SPEED_KPH = 30.0
 
   WAIT_NONE_FRAMES = 6
-  STANDSTILL_RESUME_PRESS = 5
+  ACK_TIMEOUT_NS = 500_000_000
+  RETRY_FEEDBACK_MAX_AGE_NS = 100_000_000
+  MAX_SET_RETRIES = 2
+  MAX_RES_RETRIES = 1
   IDLE_COOLDOWN_FRAMES = 100
 
   ACC_SAFETY_INIT = 200
@@ -88,7 +110,6 @@ class CruiseButtonCtrl:
 
 
     # 타이머/보조
-    self._pending_press: tuple[float, int] | None = None
     self.waittime_none: int = self.WAIT_NONE_FRAMES
     self.idle_cooldown_timer: int = 0
     self.wait_accsafety: int = 0
@@ -138,6 +159,29 @@ class CruiseButtonCtrl:
       return self._goto(State.IDLE)
     return None
 
+  def _request_speed_step(self, CS, button: int) -> int | None:
+    """Retry only a still-needed step against a new SCC11 sample after the deadline."""
+    custom = CS.customCS
+    pending = custom.pending_speed_press
+    now = time.monotonic_ns()
+    attempts = 0
+    if pending is not None:
+      deadline = pending.sent_ns + self.ACK_TIMEOUT_NS
+      if custom.scc_vset_ns < deadline or not 0 <= now - custom.scc_vset_ns <= self.RETRY_FEEDBACK_MAX_AGE_NS:
+        return None
+      increasing = button == Buttons.RES_ACCEL
+      attempts = pending.attempts if button == pending.button else 0
+      max_retries = self.MAX_RES_RETRIES if increasing else self.MAX_SET_RETRIES
+      # A lower target may supersede a pending RES, never the reverse.
+      if attempts > max_retries or (increasing and pending.button == Buttons.SET_DECEL):
+        custom.scc_button_failed = True
+        custom.pending_speed_press = None
+        return None
+      if increasing and (self.target_speed < self.VSetDis + attempts + 1 or not can_raise_set_speed(CS, attempts + 1)):
+        return None
+    custom.pending_speed_press = PendingSpeedPress(self.VSetDis, button, now, attempts + 1)
+    return button
+
   def _case_standstill(self, CS) -> Optional[Buttons]:
     """정지 상태: 선행 이격 증가 감지 시 RESUME 준비"""
     if not bool(CS.out.cruiseState.standstill):
@@ -158,15 +202,11 @@ class CruiseButtonCtrl:
     return None
 
   def _case_resume(self, CS) -> Optional[Buttons]:
-    """정지 후 재출발: RES_ACCEL N프레임"""
-    if (not self._is_acc_on(CS)) or (self._last_button(CS) != Buttons.NONE) or CS.out.brakePressed:
-      self.btn_cnt = 0
-      return self._goto(State.IDLE)
-
-    self.btn_cnt += 1
-    if self.btn_cnt > self.STANDSTILL_RESUME_PRESS:
-      self.btn_cnt = 0
-      return self._goto(State.HOLD_NONE)
+    """정차 중 재출발 요청은 한 번만 보낸다."""
+    self._goto(State.STANDSTILL)
+    if not can_resume(CS):
+      return None
+    CS.customCS.standstill_resume_sent = True
     return Buttons.RES_ACCEL
 
   def _try_enable_acc(self, CS) -> Optional[Buttons]:
@@ -268,7 +308,6 @@ class CruiseButtonCtrl:
 
     # ACC 꺼짐
     if not self._is_acc_on(CS):
-      self._pending_press = None
       self._goto(State.IDLE)
       if self.wait_accsafety > 0:
         self.wait_accsafety -= 1
@@ -293,7 +332,7 @@ class CruiseButtonCtrl:
     custom = CS.customCS
     maximum = custom.driver_max_speed_kph
     following = custom.cruiseGap > 0 and custom.cruiseGap == custom.gapSet
-    if (maximum is None or CS.out.gasPressed or (following and not custom.speed_plan_valid) or
+    if (maximum is None or CS.out.gasPressed or (following and not custom.speed_plan_valid) or custom.scc_button_failed or
         not custom.controlsAllowed or custom.clu_Main or (CS.out.standstill and not CS.out.cruiseState.standstill) or
         (self._state != State.IDLE and following != self._target_from_following)):
       self.reset()
@@ -307,8 +346,17 @@ class CruiseButtonCtrl:
 
     # Re-evaluate on every tick, including a press already in progress.
     self.VSetDis = custom.VSetDis
-    if self._pending_press is not None and self.VSetDis != self._pending_press[0]:
-      self._pending_press = None
+    pending = custom.pending_speed_press
+    if pending is not None and self.VSetDis != pending.vset:
+      if (self.VSetDis > pending.vset) != (pending.button == Buttons.RES_ACCEL):
+        custom.scc_button_failed = True
+        custom.pending_speed_press = None
+        self.reset()
+        return None
+      # After a retry the first change may belong to the original press.
+      # Allow the remaining steps to arrive before issuing another request.
+      if abs(self.VSetDis - pending.vset) >= pending.attempts or custom.scc_vset_ns >= pending.sent_ns + self.ACK_TIMEOUT_NS:
+        custom.pending_speed_press = None
     self.target_speed = following_target_kph(custom, CS.out.vEgo) if following else maximum
     self._target_from_following = following
     if ((self._state in (State.STANDSTILL, State.RESUME) and not CS.out.cruiseState.standstill) or
@@ -320,12 +368,11 @@ class CruiseButtonCtrl:
       self.reset()
       return None
     if btn_signal is not None and self._state in (State.ACCEL, State.DECEL):
-      # Record only accepted requests. Wait for SCC feedback before repeating.
       self._goto(State.HOLD_NONE)
-      if self._pending_press == (self.VSetDis, btn_signal):
-        btn_signal = None
-      else:
-        self._pending_press = (self.VSetDis, btn_signal)
+      btn_signal = self._request_speed_step(CS, btn_signal)
+      if custom.scc_button_failed:
+        self.reset()
+        return None
     if self._state not in (State.STANDSTILL, State.RESUME):
       self.display_target_kph = self.target_speed
     return btn_signal

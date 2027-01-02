@@ -20,6 +20,17 @@ class FakeParams:
 
 
 class TestCustomSettings(unittest.TestCase):
+  def test_scc_warning_reports_set_speed_and_latched_failure_independently(self):
+    from openpilot.selfdrive.ui.custom_settings import scc_warning
+    data = SimpleNamespace(sccButtonFailed=False, sccAboveMax=False)
+    self.assertEqual(scc_warning(data), "")
+    data.sccAboveMax = True
+    self.assertEqual(scc_warning(data), "SCC set speed above MAX")
+    data.sccButtonFailed = True
+    self.assertEqual(scc_warning(data), "SCC above MAX - auto adjustment stopped")
+    data.sccAboveMax = False
+    self.assertEqual(scc_warning(data), "SCC not responding - check set speed")
+
   def test_pending_max_is_display_only_and_requires_live_main(self):
     from openpilot.selfdrive.ui.custom_settings import driver_max_speed, preset_max_speed
     data = SimpleNamespace(supportedCars=["IG"], driverMaxSpeedKph=0, presetMaxSpeedKph=80)

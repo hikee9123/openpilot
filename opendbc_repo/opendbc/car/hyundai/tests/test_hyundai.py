@@ -118,7 +118,8 @@ class TestHyundaiFingerprint(unittest.TestCase):
     out = structs.CarState()
     out.cruiseState.available = True
     custom = SimpleNamespace(cruise_set_mode=1, driver_max_speed_kph=90, plan_accel_allowed=False, VSetDis=80,
-                             clu_Main=False, clu_Vanz=0, controlsAllowed=True)
+                             clu_Main=False, clu_Vanz=0, controlsAllowed=True, cruise_settings_valid=True, scc_button_failed=False,
+                             standstill_resume_sent=False, pending_speed_press=None)
     car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=custom, cruise_buttons=[0])
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):
@@ -139,11 +140,18 @@ class TestHyundaiFingerprint(unittest.TestCase):
       controller.frame = 100
       out.cruiseState.standstill = True
       with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_clu11", return_value=(0x4F1, b"", 0)):
-        for allowed, vset, expect_resume in ((False, 80, False), (True, 95, False), (True, 90, False), (True, 80, True)):
+        for allowed, vset, expect_resume in ((False, 80, False), (True, 95, False), (True, 90, False), (True, 89, True), (True, 89, False)):
+          controller.frame += 20
           car_state.customCS.plan_accel_allowed = allowed
           car_state.customCS.VSetDis = vset
           msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
-          assert any(addr == 0x4F1 for addr, _, _ in msgs) == expect_resume
+          assert sum(addr == 0x4F1 for addr, _, _ in msgs) == int(expect_resume)
+        custom.standstill_resume_sent = False
+        for mode, fresh, failed in ((0, False, False), (1, True, True)):
+          controller.frame += 20
+          custom.cruise_set_mode, custom.cruise_settings_valid, custom.scc_button_failed = mode, fresh, failed
+          msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
+          assert not any(addr == 0x4F1 for addr, _, _ in msgs)
 
   @patch("opendbc.car.hyundai.custom.interface.Params")
   def test_community_custom_state_brake_priority(self, params):

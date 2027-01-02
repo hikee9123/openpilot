@@ -249,6 +249,8 @@ struct CarState {
     speedComparison @14 :SpeedComparison;
     presetMaxSpeedKph @15 :UInt16; # display only while SCC is off, 0 if unset
     presetEditing @16 :Bool;
+    sccButtonFailed @17 :Bool; # Automatic speed adjustment suspended for this SCC session
+    sccAboveMax @18 :Bool; # Stock set speed exceeds the active driver limit
 
     # Diagnostic only. Compare shadowKph with buttonTargetKph in the same carState.
     struct SpeedComparison {

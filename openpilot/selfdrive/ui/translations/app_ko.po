@@ -1016,3 +1016,12 @@ msgstr "다음 부팅 시 재빌드"
 msgid "Run the normal build once, keeping your fast boot preference."
 msgstr "빠른 부팅 설정을 유지하고 다음 부팅에만 일반 빌드를 실행합니다."
 
+msgid "SCC above MAX - auto adjustment stopped"
+msgstr "SCC 설정속도 MAX 초과 · 자동 조절 중단"
+
+msgid "SCC not responding - check set speed"
+msgstr "SCC 응답 없음 · 설정속도를 확인하세요"
+
+msgid "SCC set speed above MAX"
+msgstr "SCC 설정속도가 MAX를 초과했습니다"
+

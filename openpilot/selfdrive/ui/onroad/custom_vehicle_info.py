@@ -1,7 +1,7 @@
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
-from openpilot.selfdrive.ui.custom_settings import debug_info_rows, vehicle_info_lines
+from openpilot.selfdrive.ui.custom_settings import debug_info_rows, scc_warning, vehicle_info_lines
 from openpilot.selfdrive.ui.onroad.alert_renderer import get_alert
 from openpilot.selfdrive.ui.onroad.driver_state import BTN_SIZE
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -13,6 +13,21 @@ from openpilot.system.ui.widgets.label import gui_label
 
 
 class CustomVehicleInfo(Widget):
+  def _draw_scc_warning(self, rect: rl.Rectangle, text: str) -> None:
+    compact = rect.height <= 340
+    height = 38 if compact else 78
+    width = min(rect.width - (34 if compact else 2 * (BTN_SIZE + 18)), 1080)
+    if width <= 0:
+      return
+    size = 21 if compact else 40
+    text_width = measure_text_cached(gui_app.font(FontWeight.SEMI_BOLD), text, size).x
+    if text_width > width - 24:
+      size = max(12, int(size * (width - 24) / text_width))
+    y = rect.y + rect.height - height - (72 if compact else UI_BORDER_SIZE + 18)
+    box = rl.Rectangle(rect.x + (rect.width - width) / 2, y, width, height)
+    rl.draw_rectangle_rounded(box, 0.3, 10, rl.Color(25, 17, 0, 235))
+    gui_label(box, text, size, color=rl.Color(255, 195, 55, 255), font_weight=FontWeight.SEMI_BOLD, alignment=TextAlignment.CENTER)
+
   def _draw_debug_bar(self, rect: rl.Rectangle, state) -> None:
     metrics, messages = debug_info_rows(state, ui_state.custom_settings)
     if not (metrics or messages) or get_alert(ui_state.sm) is not None:
@@ -55,6 +70,10 @@ class CustomVehicleInfo(Widget):
     lines = []
     if ui_state.received_since_started("carState") and ui_state.sm.all_checks(["carState"]):
       state = ui_state.sm["carState"]
+      warning = scc_warning(state.carSCustom, tr)
+      if warning and get_alert(ui_state.sm) is None:
+        self._draw_scc_warning(rect, warning)
+        return
       if rect.height <= 340:
         # The full diagnostics panel starts below the compact camera viewport.
         data = state.carSCustom
