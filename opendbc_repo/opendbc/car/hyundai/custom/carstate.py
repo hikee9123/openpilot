@@ -29,6 +29,7 @@ class CarStateCustom:
   SIGNAL_TIMEOUT_NS = 300_000_000
   PLAN_TIMEOUT_NS = 200_000_000  # four model periods
   TARGET_MIN_KPH = 30               # SCC 세트 최소 속도
+  PRESET_EDIT_BELOW_KPH = 30
   SHADOW_HORIZON_S = 1.0
   SHADOW_ACCEL_DEADBAND = 0.05      # m/s², comparison only
 
@@ -70,6 +71,7 @@ class CarStateCustom:
     self.prev_cruise_btn = 0
     self.cruise_buttons_time = 0
     self._driver_max_kph: int | None = None
+    self.clear_max_preset()
     self._acc_started_ns = 0
     self._cancel_pending = False
     self._wait_button_release = True
@@ -361,74 +363,141 @@ class CarStateCustom:
   def driver_max_speed_kph(self) -> int | None:
     return self._driver_max_kph if self.speed_inputs_valid else None
 
+  def clear_max_preset(self):
+    self.preset_max_kph: int | None = None
+    self.preset_editing = False
+    self._preset_ready = False
+    self._preset_request_ns = 0
+
+  def _reset_max_press(self, button=None):
+    # A transition or missing sample cannot complete a press. Require neutral first.
+    self.prev_cruise_btn = Buttons.NONE
+    self.cruise_buttons_time = 0
+    self._wait_button_release = button != Buttons.NONE
+
+  def _update_preset(self, ret, button, button_ns, active_ns):
+    # An edit below 30, even one held across the threshold, is never an engage request.
+    low_speed = self.clu_Vanz < self.PRESET_EDIT_BELOW_KPH
+    self.preset_editing = False
+    if not self.acc_active and low_speed:
+      self._preset_ready = button == Buttons.NONE and not self.clu_Main
+      self._preset_request_ns = 0
+      if self._wait_button_release or self.clu_Main:
+        self._reset_max_press(button)
+        return
+      self.preset_editing = button in (Buttons.RES_ACCEL, Buttons.SET_DECEL)
+      step = self._step_max(self.preset_max_kph or self.TARGET_MIN_KPH, button)
+      if step is not None:
+        self.preset_max_kph = step
+      return
+
+    # Above the threshold require a new physical press after neutral, followed
+    # promptly by SCC12 activation. Wait for this session's SCC11 before use.
+    blocked = low_speed or self.clu_Main or ret.brakePressed or ret.regenBraking or not self.controlsAllowed
+    if blocked or button not in (Buttons.NONE, Buttons.RES_ACCEL, Buttons.SET_DECEL):
+      self._preset_request_ns = 0
+    elif self._preset_ready and button in (Buttons.RES_ACCEL, Buttons.SET_DECEL):
+      self._preset_request_ns = button_ns
+    self._preset_ready = not blocked and button == Buttons.NONE and not self.acc_active
+    if not self.acc_active:
+      self._reset_max_press(button)
+    elif not self._preset_request_ns or not 0 <= active_ns - self._preset_request_ns <= self.SIGNAL_TIMEOUT_NS:
+      self.clear_max_preset()
+
   def _update_driver_max(self, ret, cp, cp_cruise):
     """Latch SCC once per session. Only physical CLU11 inputs can edit the limit."""
     button = self._current_cruise_button()
     self.speed_inputs_valid = False
     if not self.mainMode_ACC or not self.acc_active:
+      if self._acc_started_ns:
+        self._reset_max_press()
       self._driver_max_kph = None
       self._acc_started_ns = 0
       self._cancel_pending = False
-      self._wait_button_release = True
-      return
     if button == Buttons.CANCEL:
       self._driver_max_kph = None
-      self._cancel_pending = True
-    if self._cancel_pending:
+      self._cancel_pending = self.acc_active
+    if not self.mainMode_ACC or button == Buttons.CANCEL or self._cancel_pending:
+      self.clear_max_preset()
+      self._reset_max_press()
       return
 
     now = time.monotonic_ns()
     try:
       vset_ns = cp_cruise.ts_nanos["SCC11"]["VSetDis"]
       active_ns = cp_cruise.ts_nanos["SCC12"]["ACCMode"]
-      times = (cp.ts_nanos["CLU11"]["CF_Clu_CruiseSwState"], cp.ts_nanos["CLU11"]["CF_Clu_Vanz"], vset_ns, active_ns)
+      button_ns = cp.ts_nanos["CLU11"]["CF_Clu_CruiseSwState"]
+      times = (button_ns, cp.ts_nanos["CLU11"]["CF_Clu_Vanz"], vset_ns, active_ns)
       fresh = all(t > 0 and 0 <= now - t <= self.SIGNAL_TIMEOUT_NS for t in times)
-      if fresh and not self._acc_started_ns:
-        self._acc_started_ns = active_ns
-      fresh = fresh and vset_ns >= self._acc_started_ns
     except (KeyError, AttributeError, AssertionError, TypeError):
       fresh = False
-    if not (self.cruise_set_mode and self.CS.is_metric and fresh and self.TARGET_MIN_KPH <= self.VSetDis <= 210):
+
+    if not (self.cruise_set_mode and self.CS.is_metric and fresh):
+      self.clear_max_preset()
+      self._reset_max_press()
+      return
+
+    if (self._vl(cp_cruise, "SCC12", "ACCMode", None) not in (0, 1, 2) or ret.accFaulted or
+        ret.gearShifter != car.CarState.GearShifter.drive or not 0 <= self.clu_Vanz <= 210):
+      self.clear_max_preset()
+      if not self.acc_active:
+        self._reset_max_press()
+    elif not self._acc_started_ns:
+      self._update_preset(ret, button, button_ns, active_ns)
+    if not self.acc_active:
+      return
+
+    if not self._acc_started_ns:
+      self._acc_started_ns = active_ns
+    if self.preset_max_kph is not None and (now - self._preset_request_ns > self.SIGNAL_TIMEOUT_NS or
+                                             ret.brakePressed or ret.regenBraking or self.clu_Main or not self.controlsAllowed):
+      self.clear_max_preset()
+    if not (vset_ns >= self._acc_started_ns and self.TARGET_MIN_KPH <= self.VSetDis <= 210):
       # Suspend without adopting automated SCC feedback as a new limit.
       self._wait_button_release = True
       return
 
     self.speed_inputs_valid = True
     if self._driver_max_kph is None:
-      self._driver_max_kph = min(int(self.VSetDis), V_CRUISE_MAX)
+      self._driver_max_kph = self.preset_max_kph or min(int(self.VSetDis), V_CRUISE_MAX)
+      self.clear_max_preset()
       self._cencel_button = False
       self._wait_button_release = True
 
     if self._wait_button_release or self.clu_Main or ret.brakePressed or ret.regenBraking or ret.cruiseState.standstill:
-      self.prev_cruise_btn = Buttons.NONE
-      self.cruise_buttons_time = 0
-      self._wait_button_release = button != Buttons.NONE
+      self._reset_max_press(button)
       return
 
+    step = self._step_max(self._driver_max_kph, button, ret.gasPressed)
+    if step is not None:
+      self._driver_max_kph = step
+
+  def _step_max(self, target, button, gas_pressed=False) -> int | None:
     # Commit short presses on release. A hold steps by five without a final one-km/h step.
     previous = self.prev_cruise_btn
     self.prev_cruise_btn = button
-    target = self._driver_max_kph
     if button in (Buttons.RES_ACCEL, Buttons.SET_DECEL):
       self.cruise_buttons_time = self.cruise_buttons_time + 1 if previous == button else 1
-      if button == Buttons.SET_DECEL and previous == Buttons.NONE and ret.gasPressed:
+      if button == Buttons.SET_DECEL and previous == Buttons.NONE and gas_pressed:
         if math.isfinite(self.clu_Vanz) and self.TARGET_MIN_KPH <= self.clu_Vanz <= 210:
           target = int(self.clu_Vanz)
         self._wait_button_release = True
       elif self.cruise_buttons_time % self.RESUME_LONGPRESS_FRAMES == 0:
         target = (target // 5 + 1) * 5 if button == Buttons.RES_ACCEL else (target - 1) // 5 * 5
+      else:
+        return None
     else:
-      if button == Buttons.NONE and 0 < self.cruise_buttons_time < self.RESUME_LONGPRESS_FRAMES:
-        target += 1 if previous == Buttons.RES_ACCEL else -1
+      short_press = button == Buttons.NONE and 0 < self.cruise_buttons_time < self.RESUME_LONGPRESS_FRAMES
       self.cruise_buttons_time = 0
-    self._driver_max_kph = max(self.TARGET_MIN_KPH, min(target, V_CRUISE_MAX))
+      if not short_press:
+        return None
+      target += 1 if previous == Buttons.RES_ACCEL else -1
+    return max(self.TARGET_MIN_KPH, min(target, V_CRUISE_MAX))
 
   # ----------------------------
   # Engage management (LFA/ACC)
   # ----------------------------
   def lfa_engage(self, ret):
-    self._update_controls_allowed()
-
     # 초기 쿨다운
     if self.timer_init > 0:
       self.timer_init -= 1
@@ -590,6 +659,9 @@ class CarStateCustom:
     carSCustom.speedCandidateKph = self.speed_candidate_kph
     maximum = self.driver_max_speed_kph if self.acc_active else None
     carSCustom.driverMaxSpeedKph = maximum or 0
+    if not self.acc_active:
+      carSCustom.presetMaxSpeedKph = self.preset_max_kph or (self.TARGET_MIN_KPH if self.preset_editing else 0)
+      carSCustom.presetEditing = self.preset_editing
     target = getattr(self, 'button_target_kph', None)
     age = time.monotonic_ns() - getattr(self, 'button_target_time_ns', 0)
     following = getattr(self, 'cruiseGap', 0) > 0 and self.cruiseGap == self.gapSet
@@ -643,6 +715,7 @@ class CarStateCustom:
     self.gas_set_cp, self.gas_set_cp_cruise = cp, cp_cruise
     self._update_vehicle_general_states(ret, cp, cp_cam)
     self._update_from_submaster()
+    self._update_controls_allowed()
     self._update_longitudinal_mode_and_speed(ret, cp, cp_cruise)
 
     # 원본 프레임 보관

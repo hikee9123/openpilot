@@ -8,7 +8,7 @@ from openpilot.selfdrive.ui.mici.onroad.confidence_ball import SHADOW_ALPHA, SHA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade, lerp_color
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus, ChestnutState
-from openpilot.selfdrive.ui.custom_settings import button_target_mode, driver_max_speed
+from openpilot.selfdrive.ui.custom_settings import button_target_mode, driver_max_speed, preset_max_speed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -98,6 +98,7 @@ class HudRenderer(Widget):
     self._show_personality = False
     self.speed: float = 0.0
     self.show_driver_max = False
+    self.preset_color = None
     self.v_ego_cluster_seen: bool = False
     self._engaged: bool = False
     self._chestnut_fade_time: float = 0
@@ -150,6 +151,7 @@ class HudRenderer(Widget):
       self._set_speed_changed_time = rl.get_time()
       self._show_personality = True
     self._personality = personality
+    self.preset_color = None
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
@@ -162,7 +164,10 @@ class HudRenderer(Widget):
     self.show_driver_max = button_target_mode(car_state)
     if self.show_driver_max:
       live = sm.all_checks(['carState', 'selfdriveState'])
-      set_speed = driver_max_speed(car_state, live, engaged) or SET_SPEED_NA
+      preset = preset_max_speed(car_state, live)
+      if preset is not None:
+        self.preset_color = rl.YELLOW if car_state.carSCustom.presetEditing else COLORS.GREY
+      set_speed = preset or driver_max_speed(car_state, live, engaged) or SET_SPEED_NA
     else:
       set_speed = car_state.vCruiseCluster
     if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
@@ -264,9 +269,9 @@ class HudRenderer(Widget):
     set_speed = self.set_speed if ui_state.is_metric else self.set_speed * KM_TO_MILE
     set_speed_text = str(round(set_speed)) if self.is_cruise_set else "--"
     if self.show_driver_max:
-      color = COLORS.ENGAGED if self.is_cruise_set else COLORS.GREY
+      color = self.preset_color or (COLORS.ENGAGED if self.is_cruise_set else COLORS.GREY)
       _draw_text(self._font_semi_bold, "MAX", rl.Vector2(x + 20, y + 6), 32, alpha, rect, color)
-      _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 17, y + 38), 96, alpha, rect)
+      _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 17, y + 38), 96, alpha, rect, self.preset_color or COLORS.WHITE)
       return
 
     _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 13 + 4, y + 3 - 8 - 3 + 4), FONT_SIZES.set_speed, alpha, rect)

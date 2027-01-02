@@ -63,6 +63,9 @@ class CarControllerCustom:
     CS.customCS.button_target_following = getattr(self.NC, '_target_from_following', False)
     CS.customCS.button_target_time_ns = time.monotonic_ns()
     if btn_signal is not None:
+      if not CS.customCS.acc_active and btn_signal == Buttons.SET_DECEL:
+        # A looped-back automatic SET must never look like a manual preset request.
+        CS.customCS.clear_max_preset()
       if CS.customCS.acc_active and not CS.out.cruiseState.standstill:
         counter = (int(CS.clu11['CF_Clu_AliveCnt1']) + 1) % 16
         can_sends.append(hyundaican.create_clu11(packer, counter, CS.clu11, btn_signal, self.CP))

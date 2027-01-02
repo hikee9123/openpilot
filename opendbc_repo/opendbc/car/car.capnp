@@ -247,6 +247,8 @@ struct CarState {
     buttonTargetValid @12 :Bool;
     driverMaxSpeedKph @13 :UInt16; # 0 when no active driver limit
     speedComparison @14 :SpeedComparison;
+    presetMaxSpeedKph @15 :UInt16; # display only while SCC is off, 0 if unset
+    presetEditing @16 :Bool;
 
     # Diagnostic only. Compare shadowKph with buttonTargetKph in the same carState.
     struct SpeedComparison {

@@ -31,7 +31,7 @@ class TestDriverMaximum(unittest.TestCase):
     self.state.cruiseGap = 2
     self.state.controlsAllowed = True
     self.out.vEgo = 25.
-    self.signals = {"CLU11": {"CF_Clu_Vanz": 90, "CF_Clu_SPEED_UNIT": 0, "CF_Clu_CruiseSwState": 0},
+    self.signals = {"CLU11": {"CF_Clu_Vanz": 90, "CF_Clu_SPEED_UNIT": 0, "CF_Clu_CruiseSwState": 0, "CF_Clu_CruiseSwMain": 0},
                     "SCC11": {"MainMode_ACC": 1, "VSetDis": 100, "TauGapSet": 2}, "SCC12": {"ACCMode": 1}}
     self.tick()
 
@@ -46,6 +46,199 @@ class TestDriverMaximum(unittest.TestCase):
     self.state._update_vehicle_general_states(self.out, parser, parser)
     self.state._update_longitudinal_mode_and_speed(self.out, parser, parser)
     return round(self.out.cruiseState.speed * 3.6)
+
+  def enter_standby(self, speed=20):
+    self.out.gearShifter = structs.CarState.GearShifter.drive
+    self.signals["SCC12"]["ACCMode"] = 0
+    self.signals["SCC11"]["VSetDis"] = 0
+    self.signals["CLU11"]["CF_Clu_Vanz"] = speed
+    self.assertEqual(self.tick(), 0)
+
+  def preset_40(self):
+    self.enter_standby()
+    for _ in range(110):
+      self.tick(Buttons.RES_ACCEL)
+    self.tick()
+    self.assertEqual(self.state.preset_max_kph, 40)
+
+  def test_standby_steps_and_display_are_separate_from_active_max(self):
+    self.enter_standby(29.5)
+    self.assertIsNone(self.state.preset_max_kph)
+    self.tick(Buttons.RES_ACCEL)
+    self.assertEqual(self.tick(), 0)
+    self.assertEqual(self.state.preset_max_kph, 31)
+    for _ in range(55):
+      self.tick(Buttons.RES_ACCEL)
+    self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    with structs.CarState.from_bytes(self.out.to_bytes()) as decoded:
+      self.assertEqual(decoded.carSCustom.presetMaxSpeedKph, 35)
+      self.assertTrue(decoded.carSCustom.presetEditing)
+      self.assertEqual(decoded.carSCustom.driverMaxSpeedKph, 0)
+      self.assertFalse(decoded.carSCustom.buttonTargetValid)
+    self.tick()
+    self.tick(Buttons.SET_DECEL)
+    self.tick()
+    self.assertEqual(self.state.preset_max_kph, 34)
+    for _ in range(110):
+      self.tick(Buttons.SET_DECEL)
+    self.assertEqual(self.tick(), 0)
+    self.assertEqual(self.state.preset_max_kph, 30)
+    self.assertIsNone(self.state.driver_max_speed_kph)
+
+  def test_manual_engagement_consumes_preset_once_after_fresh_scc(self):
+    self.preset_40()
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 30
+    self.tick()
+    self.tick(Buttons.SET_DECEL)
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.signals["SCC11"]["VSetDis"] = 30
+    self.assertEqual(self.tick(Buttons.SET_DECEL, old_vset=True), 0)
+    self.assertEqual(self.tick(Buttons.SET_DECEL), 40)
+    self.assertEqual(self.tick(), 40)
+    self.assertIsNone(self.state.preset_max_kph)
+    self.tick(Buttons.RES_ACCEL)
+    self.assertEqual(self.tick(), 41)
+    self.signals["SCC12"]["ACCMode"] = 0
+    self.tick()
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.assertEqual(self.tick(Buttons.RES_ACCEL), 30)
+
+  def test_active_press_cannot_be_released_into_standby(self):
+    self.out.gearShifter = structs.CarState.GearShifter.drive
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 20
+    self.tick(Buttons.RES_ACCEL)
+    self.enter_standby()
+    self.assertIsNone(self.state.preset_max_kph)
+
+  def test_stationary_edit_and_new_res_at_threshold(self):
+    self.enter_standby(0)
+    self.out.standstill = self.out.brakePressed = True
+    self.tick(Buttons.RES_ACCEL)
+    self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    self.assertEqual(self.out.carSCustom.presetMaxSpeedKph, 30)
+    self.assertIsNone(self.state.preset_max_kph)
+    for _ in range(54):
+      self.tick(Buttons.RES_ACCEL)
+    self.tick()
+    self.out.standstill = self.out.brakePressed = False
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 30
+    self.tick(Buttons.RES_ACCEL)
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.signals["SCC11"]["VSetDis"] = 30
+    self.assertEqual(self.tick(), 35)
+
+  def test_preset_cannot_be_authorized_while_braking_or_blocked(self):
+    for reason in ("brake", "regen", "permission", "fault"):
+      with self.subTest(reason=reason):
+        self.preset_40()
+        self.signals["CLU11"]["CF_Clu_Vanz"] = 35
+        self.tick()
+        self.tick(Buttons.SET_DECEL)
+        self.out.brakePressed = reason == "brake"
+        self.out.regenBraking = reason == "regen"
+        self.state.controlsAllowed = reason != "permission"
+        self.out.accFaulted = reason == "fault"
+        self.signals["SCC12"]["ACCMode"] = 1
+        self.signals["SCC11"]["VSetDis"] = 35
+        self.assertEqual(self.tick(), 35)
+        self.out.brakePressed = self.out.regenBraking = self.out.accFaulted = False
+        self.state.controlsAllowed = True
+
+  def test_preset_does_not_change_on_or_above_threshold(self):
+    self.preset_40()
+    for speed in (30, 65):
+      self.signals["CLU11"]["CF_Clu_Vanz"] = speed
+      self.tick()
+      for _ in range(55):
+        self.tick(Buttons.RES_ACCEL)
+      self.tick()
+      self.assertEqual(self.state.preset_max_kph, 40)
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.signals["SCC11"]["VSetDis"] = 65
+    self.assertEqual(self.tick(Buttons.SET_DECEL), 40)
+
+  def test_standby_preset_is_capped_and_never_sends_buttons(self):
+    self.enter_standby()
+    self.state.autoEngage = 35
+    self.cp.flags = 0
+    self.cs.clu11 = defaultdict(int)
+    controller = CarControllerCustom(self.cp)
+    packer = CANPacker(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN][Bus.pt])
+    cc = structs.CarControl.new_message(enabled=True)
+    sends = []
+    for frame in range(55 * 24):
+      self.tick(Buttons.RES_ACCEL, gas=True)
+      controller.create_button_messages(packer, sends, cc, self.cs, frame)
+    self.assertEqual(self.tick(), 0)
+    self.assertEqual(self.state.preset_max_kph, 145)
+    self.assertEqual(sends, [])
+
+  def test_no_edit_keeps_stock_initialization(self):
+    self.enter_standby()
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 55
+    self.tick(Buttons.SET_DECEL)
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.signals["SCC11"]["VSetDis"] = 55
+    self.assertEqual(self.tick(), 55)
+
+  def test_edit_press_never_authorizes_engagement(self):
+    for speed in (20, 30):
+      self.preset_40()
+      self.tick(Buttons.RES_ACCEL)
+      self.signals["CLU11"]["CF_Clu_Vanz"] = speed
+      self.tick(Buttons.RES_ACCEL)
+      self.signals["SCC12"]["ACCMode"] = 1
+      self.signals["SCC11"]["VSetDis"] = 30
+      self.assertEqual(self.tick(Buttons.RES_ACCEL), 30)
+      self.assertEqual(self.tick(), 30)
+      self.assertIsNone(self.state.preset_max_kph)
+
+  def test_cancel_main_off_fault_and_signal_loss_discard_preset(self):
+    for reason in ("cancel", "main", "fault", "stale", "units", "mode", "park"):
+      with self.subTest(reason=reason):
+        self.preset_40()
+        self.signals["SCC11"]["MainMode_ACC"] = int(reason != "main")
+        self.signals["SCC12"]["ACCMode"] = 3 if reason == "fault" else 0
+        self.cs.is_metric = reason != "units"
+        self.state.cruise_set_mode = int(reason != "mode")
+        if reason == "park":
+          self.out.gearShifter = structs.CarState.GearShifter.park
+        self.tick(Buttons.CANCEL if reason == "cancel" else Buttons.NONE, stale=reason == "stale")
+        self.assertIsNone(self.state.preset_max_kph)
+        self.signals["SCC11"]["MainMode_ACC"] = 1
+        self.cs.is_metric = True
+        self.state.cruise_set_mode = 1
+
+  def test_uncommanded_or_late_engagement_uses_stock_speed(self):
+    for late in (True, False):
+      self.preset_40()
+      self.signals["CLU11"]["CF_Clu_Vanz"] = 35
+      self.tick()
+      if late:
+        self.tick(Buttons.RES_ACCEL)
+      self.signals["SCC12"]["ACCMode"] = 1
+      self.signals["SCC11"]["VSetDis"] = 35
+      with patch("time.monotonic_ns", return_value=time.monotonic_ns() + 500_000_000):
+        self.assertEqual(self.tick(), 35)
+
+  def test_automatic_set_cannot_claim_preset_even_with_button_feedback(self):
+    self.preset_40()
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 36
+    self.tick()
+    self.state.autoEngage = 35
+    self.cp.flags = 0
+    self.cs.clu11 = defaultdict(int)
+    controller = CarControllerCustom(self.cp)
+    controller.NC.initialized = True
+    packer = CANPacker(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN][Bus.pt])
+    self.tick(gas=True)
+    sends = []
+    controller.create_button_messages(packer, sends, structs.CarControl.new_message(enabled=True), self.cs, 0)
+    self.assertTrue(sends)
+    self.tick(Buttons.SET_DECEL)
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.signals["SCC11"]["VSetDis"] = 36
+    self.assertEqual(self.tick(), 36)
 
   def test_pedal_release_and_scc_feedback_cannot_raise_limit(self):
     self.signals["CLU11"]["CF_Clu_Vanz"] = 116
@@ -603,6 +796,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state.gapSet = 2
     state._cencel_button = False
     state.acc_active = False
+    state.clear_max_preset()
     state.menu_debug = 0
     state.speed_candidate_kph = 85
     now = time.monotonic_ns()
@@ -630,6 +824,7 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state.gapSet = 0
     state._cencel_button = False
     state.acc_active = False
+    state.clear_max_preset()
     state.menu_debug = 1
     state.speed_candidate_kph = 0
     state.control_mode = state.controlsAllowed = 0

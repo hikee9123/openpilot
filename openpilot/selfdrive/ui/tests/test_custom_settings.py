@@ -20,6 +20,23 @@ class FakeParams:
 
 
 class TestCustomSettings(unittest.TestCase):
+  def test_pending_max_is_display_only_and_requires_live_main(self):
+    from openpilot.selfdrive.ui.custom_settings import driver_max_speed, preset_max_speed
+    data = SimpleNamespace(supportedCars=["IG"], driverMaxSpeedKph=0, presetMaxSpeedKph=80)
+    state = SimpleNamespace(carSCustom=data, cruiseState=SimpleNamespace(available=True))
+    self.assertIsNone(driver_max_speed(state, True, True))
+    self.assertEqual(preset_max_speed(state, True), 80)
+    self.assertIsNone(preset_max_speed(state, False))
+    state.cruiseState.available = False
+    self.assertIsNone(preset_max_speed(state, True))
+    state.cruiseState.available = True
+    data.driverMaxSpeedKph = 45
+    self.assertIsNone(preset_max_speed(state, True))
+    data.driverMaxSpeedKph = 0
+    for value in (0, 29, 146):
+      data.presetMaxSpeedKph = value
+      self.assertIsNone(preset_max_speed(state, True))
+
   def test_driver_maximum_is_independent_of_button_target(self):
     from openpilot.selfdrive.ui import custom_settings
     data = SimpleNamespace(supportedCars=['IG'], driverMaxSpeedKph=100, buttonTargetValid=False, buttonTargetKph=0)

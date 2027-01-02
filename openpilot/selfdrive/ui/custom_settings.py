@@ -111,6 +111,15 @@ def driver_max_speed(car_state, live, enabled):
   return None
 
 
+def preset_max_speed(car_state, live):
+  """Standby MAX can be visible before engagement. Never expose it as an active limit."""
+  data = car_state.carSCustom
+  if live and button_target_mode(car_state) and car_state.cruiseState.available and not data.driverMaxSpeedKph:
+    if 30 <= data.presetMaxSpeedKph <= 145:
+      return data.presetMaxSpeedKph
+  return None
+
+
 def button_target_speed(car_state, live, enabled):
   """Return the active button-control target in km/h, or None when unavailable."""
   if not live or not enabled:

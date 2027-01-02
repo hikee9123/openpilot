@@ -2,7 +2,7 @@ import raylib_nb as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
-from openpilot.selfdrive.ui.custom_settings import button_target_mode, driver_max_speed
+from openpilot.selfdrive.ui.custom_settings import button_target_mode, driver_max_speed, preset_max_speed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -59,6 +59,7 @@ class HudRenderer(Widget):
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
     self.show_driver_max = False
+    self.preset_color = None
     self.v_ego_cluster_seen: bool = False
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
@@ -68,6 +69,7 @@ class HudRenderer(Widget):
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
+    self.preset_color = None
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
@@ -80,7 +82,10 @@ class HudRenderer(Widget):
     self.show_driver_max = button_target_mode(car_state)
     if self.show_driver_max:
       live = sm.all_checks(['carState', 'selfdriveState'])
-      self.set_speed = driver_max_speed(car_state, live, sm['selfdriveState'].enabled) or SET_SPEED_NA
+      preset = preset_max_speed(car_state, live)
+      if preset is not None:
+        self.preset_color = rl.YELLOW if car_state.carSCustom.presetEditing else COLORS.GREY
+      self.set_speed = preset or driver_max_speed(car_state, live, sm['selfdriveState'].enabled) or SET_SPEED_NA
     else:
       self.set_speed = car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
@@ -124,7 +129,9 @@ class HudRenderer(Widget):
 
     max_color = COLORS.GREY
     set_speed_color = COLORS.DARK_GREY
-    if self.is_cruise_set:
+    if self.preset_color is not None:
+      max_color = set_speed_color = self.preset_color
+    elif self.is_cruise_set:
       set_speed_color = COLORS.WHITE
       if ui_state.status == UIStatus.ENGAGED:
         max_color = COLORS.ENGAGED
