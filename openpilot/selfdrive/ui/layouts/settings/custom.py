@@ -8,27 +8,21 @@ from openpilot.selfdrive.ui.custom_settings import DEFAULTS, RANGES, custom_sett
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.loggerd.driving_logs import delete_driving_logs, log_usage
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
-from openpilot.system.ui.lib.multilang import multilang, tr, tr_noop
-from openpilot.system.ui.lib.text_measure import measure_text_cached
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.label import gui_label
-from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ITEM_TEXT_VALUE_COLOR, ItemAction, ListItem, ToggleAction, button_item, text_item
+from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ITEM_TEXT_FONT_SIZE, ItemAction, ListItem, ToggleAction, button_item, text_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 
 class CustomValue(ItemAction):
   def __init__(self, key, step, formatter):
-    super().__init__(enabled=lambda: custom_setting_editable(key, ui_state.started, ui_state.ignition, ui_state.custom_settings))
+    super().__init__(width=450, enabled=lambda: custom_setting_editable(key, ui_state.started, ui_state.ignition, ui_state.custom_settings))
     self.key, self.step, self.formatter = key, step, formatter
-    self._button_size = 45
-    self._minus = self._child(Button("-", lambda: self._change(-1), font_size=self._button_size, button_style=ButtonStyle.PILL))
-    self._plus = self._child(Button("+", lambda: self._change(1), font_size=self._button_size, button_style=ButtonStyle.PILL))
-
-  def get_width_hint(self) -> float:
-    # Reserve 320 px between the buttons for "사용 안 함" at size 48, including the larger UI scale.
-    return 540 if multilang.language == "ko" else 450
+    self._minus = self._child(Button("-", lambda: self._change(-1), font_size=ITEM_TEXT_FONT_SIZE, button_style=ButtonStyle.PILL))
+    self._plus = self._child(Button("+", lambda: self._change(1), font_size=ITEM_TEXT_FONT_SIZE, button_style=ButtonStyle.PILL))
 
   def set_touch_valid_callback(self, callback):
     super().set_touch_valid_callback(callback)
@@ -44,12 +38,6 @@ class CustomValue(ItemAction):
     ui_state.custom_settings = update_custom_setting(ui_state.params, self.key, new_value)
 
   def _render(self, rect):
-    korean = multilang.language == "ko"
-    button_size = 52 if korean else 45
-    if self._button_size != button_size:
-      self._button_size = button_size
-      self._minus.set_font_size(button_size)
-      self._plus.set_font_size(button_size)
     width = min(110, rect.width / 3)
     y = rect.y + (rect.height - BUTTON_HEIGHT) / 2
     self._minus.set_enabled(self.enabled)
@@ -57,15 +45,8 @@ class CustomValue(ItemAction):
     self._minus.render(rl.Rectangle(rect.x, y, width, BUTTON_HEIGHT))
     self._plus.render(rl.Rectangle(rect.x + rect.width - width, y, width, BUTTON_HEIGHT))
     value = ui_state.custom_settings.get(self.key, DEFAULTS[self.key])
-    label = self.formatter(value)
-    value_rect = rl.Rectangle(rect.x + width, y, rect.width - 2 * width, BUTTON_HEIGHT)
-    size = 48 if korean else 38
-    if korean:
-      font = gui_app.font(FontWeight.MEDIUM)
-      while size > 28 and measure_text_cached(font, label, size).x > value_rect.width:
-        size -= 2
-    color = ITEM_TEXT_VALUE_COLOR if korean else rl.WHITE
-    gui_label(value_rect, label, size, color=color if self.enabled else rl.GRAY,
+    gui_label(rl.Rectangle(rect.x + width, y, rect.width - 2 * width, BUTTON_HEIGHT),
+              self.formatter(value), ITEM_TEXT_FONT_SIZE, color=rl.WHITE if self.enabled else rl.GRAY,
               font_weight=FontWeight.MEDIUM, alignment=TextAlignment.CENTER)
 
 

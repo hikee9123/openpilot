@@ -113,9 +113,6 @@ class Button(Widget):
   def set_text(self, text):
     self._label.set_text(text)
 
-  def set_font_size(self, size: int):
-    self._label.set_font_size(size)
-
   def set_button_style(self, button_style: ButtonStyle):
     self._button_style = button_style
     self._background_color = BUTTON_BACKGROUND_COLORS[self._button_style]

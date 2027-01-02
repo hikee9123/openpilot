@@ -71,10 +71,10 @@ FONT_SCALE = 1.242 if BIG_UI else 1.16
 ASSETS_DIR = files("openpilot.selfdrive").joinpath("assets")
 FONT_DIR = ASSETS_DIR.joinpath("fonts")
 EXTRA_FONT_CHARS = "–‑✓×°§•X⚙✕◀▶✔⌫⇧␣○●↳çêüñ–‑✓×°§•€£¥"
-UNIFONT_LANGUAGES = {"ko"}
 HANGUL = re.compile("[가-힣]")
 NOTO_FONTS = {
   "ja": "NotoSansCJKjp-Regular.otf",
+  "ko": "NotoSansCJKkr-Regular.otf",
   "th": "NotoSansThai-Regular.ttf",
   "zh-CHS": "NotoSansCJKsc-Regular.otf",
   "zh-CHT": "NotoSansCJKtc-Regular.otf",
@@ -109,7 +109,7 @@ class TextAlignmentVertical(IntEnum):
 def font_fallback(font: rl.Font, text: str) -> rl.Font:
   """Korean alerts can arrive independently of the selected UI language."""
   if not text.isascii() and HANGUL.search(text):
-    return gui_app.font(FontWeight.UNIFONT)
+    return gui_app.fallback_font("ko")
   if multilang.requires_font_fallback():
     return gui_app.fallback_font()
   return font
@@ -668,13 +668,13 @@ class GuiApplication:
   def font_chars(self) -> set[str]:
     return self._font_chars
 
-  def fallback_font(self) -> rl.Font:
-    language = multilang.language
-    if language in UNIFONT_LANGUAGES:
-      return self.font(FontWeight.UNIFONT)
+  def fallback_font(self, language: str | None = None) -> rl.Font:
+    language = language or multilang.language
     if language not in self._fallback_fonts:
       chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
       chars.update(TRANSLATIONS_DIR.joinpath(f"app_{language}.po").read_text(encoding="utf-8"))
+      if language == "ko":
+        chars.update(ALERT_CHARS)
       codepoints = sorted(map(ord, chars))
       with as_file(FONT_DIR) as fspath:
         font = rl.load_font_ex((fspath / NOTO_FONTS[language]).as_posix(), 48,
@@ -693,12 +693,10 @@ class GuiApplication:
 
   def _load_fonts(self):
     base_chars = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS)
-    unifont_chars = base_chars | ALERT_CHARS
+    unifont_chars = set(base_chars)
     for language, code in multilang.languages.items():
       unifont_chars.update(language)
-      if code in UNIFONT_LANGUAGES:
-        unifont_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
-      elif code not in FONT_FALLBACK_LANGUAGES:
+      if code not in FONT_FALLBACK_LANGUAGES:
         base_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
 
     self._font_chars = base_chars
@@ -708,9 +706,8 @@ class GuiApplication:
         codepoints = sorted(map(ord, unifont_chars if unifont else base_chars))
         font = rl.load_font_ex((fspath / font_weight_file).as_posix(), 16 if unifont else 200,
                                codepoints, len(codepoints))
-        if unifont:
-          font.glyphPadding = 0
-        rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+        if font_weight_file != FontWeight.UNIFONT:
+          rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         self._fonts[font_weight_file] = font
     if multilang.requires_font_fallback():
       self.fallback_font()

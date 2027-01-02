@@ -24,27 +24,23 @@ class TestKoreanFont(unittest.TestCase):
       self.assertFalse(set(text) - ALERT_CHARS - ascii_chars, text)
       required.update(text)
 
-    with TTFont(ui.parent / "assets/fonts/unifont.otf") as font:
+    with TTFont(ui.parent / "assets/fonts/NotoSansCJKkr-Regular.otf") as font:
       cmap = font.getBestCmap()
       missing = sorted(char for char in required if cmap.get(ord(char), ".notdef") == ".notdef")
     self.assertFalse(missing, "한국어 폰트에 없는 문자 " + " ".join(f"{c}(U+{ord(c):04X})" for c in missing))
-    # 번역에 새 글자가 추가되어도 폰트를 다시 만들 필요가 없도록 한글 완성형 전체를 확인한다.
-    hangul = range(ord("가"), ord("힣") + 1)
-    self.assertEqual(sum(cmap.get(code, ".notdef") != ".notdef" for code in hangul), len(hangul))
 
   def test_korean_alerts_in_english_ui(self):
     from openpilot.system.ui.lib import application as app
 
     def load_font(path, size, codes, count):
-      return SimpleNamespace(name=Path(path).name, chars=set(map(chr, codes[:count])), texture=object())
+      return SimpleNamespace(name=Path(path).name, size=size, chars=set(map(chr, codes[:count])), texture=object())
 
     with (patch.object(app, "rl") as rl, patch.object(app.multilang, "_language", "en"),
-          patch.dict(app.gui_app._fonts), patch.object(app.gui_app, "_font_chars")):
+          patch.dict(app.gui_app._fallback_fonts, clear=True)):
       rl.load_font_ex.side_effect = load_font
-      app.gui_app._load_fonts()
-      normal = app.gui_app.font()
+      normal = app.rl.Font()
       korean = app.font_fallback(normal, AlertText.PARK)
-      self.assertEqual(korean.name, "unifont.otf")
+      self.assertEqual((korean.name, korean.size), ("NotoSansCJKkr-Regular.otf", 48))
+      rl.set_texture_filter.assert_called_once_with(korean.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
       self.assertTrue(ALERT_CHARS <= korean.chars)
-      self.assertLess(len(korean.chars), 11172)
       self.assertIs(app.font_fallback(normal, "Gear not D"), normal)
