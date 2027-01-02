@@ -985,24 +985,3 @@ msgstr "타이어 원시값"
 
 msgid "Target speed"
 msgstr "목표 속도"
-
-msgid "Driving screen preview"
-msgstr "주행 화면 미리보기"
-
-msgid "▶ Launch"
-msgstr "▶ 실행"
-
-msgid "Switching"
-msgstr "전환 중"
-
-msgid "Standard view"
-msgstr "일반 전환"
-
-msgid "Wide angle"
-msgstr "광각 전환"
-
-msgid "Camera unavailable"
-msgstr "카메라 연결 실패"
-
-msgid "Tap anywhere to close"
-msgstr "화면을 터치하면 닫힙니다"

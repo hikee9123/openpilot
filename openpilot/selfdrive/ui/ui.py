@@ -41,8 +41,6 @@ def main():
   # a thread waiting for the GIL takes it from the one holding it after this long
   sys.setswitchinterval(0.001)
 
-  # Clear an interrupted preview if the UI restarted while parked.
-  ui_state.params.remove("IsRoadPreviewEnabled")
   gui_app.init_window("UI")
   if BIG_UI:
     MainLayout()

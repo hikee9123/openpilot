@@ -129,11 +129,6 @@ class CustomSettingsMici(NavScroller):
     system_button.set_click_callback(lambda: gui_app.push_widget(system))
     for title, options in settings.OPTION_GROUPS:
       panel = NavScroller()
-      if title == settings.DISPLAY_GROUP:
-        preview = BigButton(tr("Driving screen preview"), tr("▶ Launch"), gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64), scroll=True)
-        preview.set_enabled(settings.can_edit)
-        preview.set_click_callback(settings.open_road_preview)
-        panel._scroller.add_widgets([preview])
       panel._scroller.add_widgets([OptionToggle(o) if o.toggle else OptionButton(o) for o in options])
       button = BigButton(tr(title))
       button.set_click_callback(lambda page=panel: gui_app.push_widget(page))
