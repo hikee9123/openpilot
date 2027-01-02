@@ -142,7 +142,17 @@ class CustomSettingsLayout(Widget):
     titles = [title for title, _ in settings.OPTION_GROUPS] + [tr_noop("Log management"), tr_noop("System")]
     self._tabs = [self._child(Button(lambda title=title: tr(title), lambda i=i: self._select_tab(i),
                                     font_size=40, button_style=ButtonStyle.PILL)) for i, title in enumerate(titles)]
-    self._panels = [Scroller([OptionItem(o) for o in options], line_separator=True, spacing=0) for _, options in settings.OPTION_GROUPS]
+    self._panels: list[Scroller] = []
+    for title, options in settings.OPTION_GROUPS:
+      items: list[ListItem] = []
+      if title == settings.DISPLAY_GROUP:
+        preview = button_item(lambda: tr("Driving screen preview"), lambda: tr("▶ Launch"),
+                              callback=settings.open_road_preview, enabled=settings.can_edit)
+        preview._icon_texture = gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64)
+        preview.action_item._button.set_button_style(ButtonStyle.PRIMARY)
+        items.append(preview)
+      items.extend(OptionItem(o) for o in options)
+      self._panels.append(Scroller(items, line_separator=True, spacing=0))
     self._panels.extend([LogSettings(), BootSettings()])
 
   def show_event(self):
