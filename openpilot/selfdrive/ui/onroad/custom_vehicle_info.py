@@ -2,7 +2,7 @@ import raylib_nb as rl
 
 from openpilot.selfdrive.ui.custom_params import VehicleInfo, button_target_speed, vehicle_info
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignment
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import gui_label
@@ -105,14 +105,10 @@ class CustomVehicleInfo(Widget):
   def _draw_tires(area: rl.Rectangle, values: tuple[str, str, str, str]):
     x, y, w, h = area.x, area.y, area.width, area.height
     gui_label(rl.Rectangle(x, y, w, h * 0.32), "TPMS RAW", round(h * 0.2), color=SECONDARY, alignment=TextAlignment.CENTER)
-    # Front axle above rear axle. The windshield is wider than the rear window.
-    cx, cy = x + w / 2, y + h * 0.66
-    stroke = max(1, h * 0.016)
-    body = rl.Rectangle(cx - h * 0.15, cy - h * 0.29, h * 0.3, h * 0.58)
-    rl.draw_rectangle_rounded_lines_ex(body, 0.55, 8, stroke, SECONDARY)
-    for offset, half_width in ((-0.12, 0.115), (0.15, 0.09)):
-      window = rl.Rectangle(cx - h * half_width, cy + h * offset, h * half_width * 2, h * 0.065)
-      rl.draw_rectangle_rounded(window, 0.5, 4, SECONDARY)
+    # Center the top-down car between the front and rear readings.
+    icon = gui_app.texture("icons/tpms_car.png", round(h * 0.35), round(h * 0.64))
+    pos = rl.Vector2(round(x + (w - icon.width) / 2), round(y + h * 0.66 - icon.height / 2))
+    rl.draw_texture_ex(icon, pos, 0.0, 1.0, rl.WHITE)
     for i, value in enumerate(values):
       left = x + (w * 0.62 if i % 2 else 0)
       top = y + h * (0.32 if i < 2 else 0.66)

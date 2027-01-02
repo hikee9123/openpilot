@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from openpilot.selfdrive.ui.custom_params import parse_custom_settings
 from openpilot.selfdrive.ui.onroad import custom_vehicle_info as panel
+from openpilot.system.ui.lib.application import gui_app
 
 
 class TestVehicleInfo(unittest.TestCase):
@@ -19,7 +20,8 @@ class TestVehicleInfo(unittest.TestCase):
     self.ui.engaged = self.ui.is_metric = True
     self.enterContext(patch.object(panel, "tr", lambda text: text))
     self.labels = self.enterContext(patch.object(panel, "gui_label"))
-    self.draw = self.enterContext(patch.object(panel, "rl", Rectangle=panel.rl.Rectangle))
+    self.draw = self.enterContext(patch.object(panel, "rl", Rectangle=panel.rl.Rectangle, Vector2=panel.rl.Vector2))
+    self.enterContext(patch.object(gui_app, "texture", side_effect=lambda path, w, h: SimpleNamespace(width=w, height=h)))
 
   def test_distance_emphasis_and_wheel_positions(self):
     panel.CustomVehicleInfo()._render(panel.rl.Rectangle(30, 30, 2100, 1020))
@@ -31,6 +33,24 @@ class TestVehicleInfo(unittest.TestCase):
     self.assertLess(items["36"][0].y, items["33"][0].y)
     self.assertLess(items["37"][0].y, items["34"][0].y)
     self.assertLess(items["Level 3"][0].y, items["36"][0].y)
+
+  def test_car_icon_fits_between_tire_readings(self):
+    for width, height in ((398, 184), (120, 60), (141, 42)):
+      with self.subTest(width=width, height=height):
+        self.labels.reset_mock()
+        self.draw.reset_mock()
+        area = panel.rl.Rectangle(17, 23, width, height)
+        panel.CustomVehicleInfo._draw_tires(area, ("36", "37", "33", "34"))
+        labels = {c.args[1]: c.args[0] for c in self.labels.call_args_list}
+        self.draw.draw_texture_ex.assert_called_once()
+        icon, pos, _, scale, _ = self.draw.draw_texture_ex.call_args.args
+        self.assertAlmostEqual(pos.x + icon.width * scale / 2, area.x + width / 2, delta=0.5)
+        self.assertGreater(pos.x, labels["36"].x + labels["36"].width)
+        self.assertLess(pos.x + icon.width * scale, labels["37"].x)
+        self.assertGreaterEqual(pos.y, labels["36"].y)
+        self.assertLessEqual(pos.y + icon.height * scale, area.y + height)
+        self.assertLess(pos.y, labels["36"].y + labels["36"].height / 2)
+        self.assertGreater(pos.y + icon.height * scale, labels["33"].y + labels["33"].height / 2)
 
   def test_compact_panel_clears_status_dot_and_preview_hint(self):
     self.ui.custom_settings.update(ShowVehicleDiagnostics=1, ShowSystemInfo=1, ParamCruiseMode=1)

@@ -18,8 +18,10 @@ openpilot/common/hardware/comma/updater filter=lfs diff=lfs merge=lfs -text
 # These upstream fixtures contain regular Git blobs.
 openpilot/common/tests/fixtures/qrcode_*.npz -filter -diff -merge -text
 
-# The extended Korean font is not hosted in the upstream LFS bucket.
+# Keep fork-specific UI assets outside the upstream LFS bucket.
 openpilot/selfdrive/assets/fonts/NotoSansCJKkr-Regular.otf -filter -diff -merge -text
+openpilot/selfdrive/assets/icons/tpms_car.svg -filter !diff !merge text eol=lf
+openpilot/selfdrive/assets/icons/tpms_car.png -filter -diff -merge -text
 
 # Preserve the original Git blobs in the imported directories.
 msgq_repo/** !filter !diff !merge text=auto eol=lf
