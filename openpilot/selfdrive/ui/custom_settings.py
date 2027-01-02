@@ -20,6 +20,11 @@ RANGES = {
   "ParamGasSet5": (0, 1),
 }
 
+DISPLAY_SETTINGS = {
+  "ParamBrightness", "ParamAutoScreenOff", "ShowCarTracking", "ShowDebugMessage", "ShowSystemInfo",
+  "tpms", "ShowLeadDistance", "ShowCruiseGap", "ShowVehicleDiagnostics",
+}
+
 
 def normalize_lane_change_delay(value):
   if value <= 0:
@@ -27,9 +32,20 @@ def normalize_lane_change_delay(value):
   return min(500, max(50, ((value + 25) // 50) * 50))
 
 
-def custom_setting_editable(key, started, ignition, settings):
-  return (not started and not ignition and
-          (key not in ("ParamCruiseGap", "ParamAutoEngage") or settings["ParamCruiseMode"] != 0))
+def custom_setting_editable(key, state):
+  if key in DISPLAY_SETTINGS:
+    return True
+  if key in ("ParamCruiseGap", "ParamAutoEngage") and state.custom_settings["ParamCruiseMode"] == 0:
+    return False
+  if not state.started:
+    return not state.ignition
+
+  # 시동 전 수신한 정차 정보나 끊긴 제어 상태로 크루즈 설정을 열지 않는다.
+  services = ["carState", "selfdriveState"]
+  if not all(state.received_since_started(s) for s in services) or not state.sm.all_checks(services):
+    return False
+  car = state.sm["carState"]
+  return car.standstill and not state.engaged and not car.cruiseState.enabled
 
 
 def parse_custom_settings(raw):

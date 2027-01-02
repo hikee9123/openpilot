@@ -76,14 +76,56 @@ class TestCustomSettings(unittest.TestCase):
     data.supportedCars = []
     self.assertIsNone(button_target_speed(state, True, True))
 
-  def test_settings_locked_while_onroad_and_gap_locked_when_off(self):
-    settings = parse_custom_settings(None)
-    self.assertFalse(custom_setting_editable("ParamCruiseGap", False, False, settings))
-    self.assertTrue(custom_setting_editable("ParamCruiseMode", False, False, settings))
-    settings["ParamCruiseMode"] = 1
-    self.assertTrue(custom_setting_editable("ParamCruiseGap", False, False, settings))
-    self.assertFalse(custom_setting_editable("ParamCruiseMode", True, True, settings))
-    self.assertFalse(custom_setting_editable("ParamCruiseMode", False, True, settings))
+  def test_display_and_vehicle_settings_always_editable(self):
+    state = SimpleNamespace(started=True, ignition=True, engaged=True, custom_settings=parse_custom_settings(None))
+    for key in ("ParamBrightness", "ParamAutoScreenOff", "ShowCarTracking", "ShowDebugMessage", "ShowSystemInfo",
+                "tpms", "ShowLeadDistance", "ShowCruiseGap", "ShowVehicleDiagnostics"):
+      with self.subTest(key=key):
+        self.assertTrue(custom_setting_editable(key, state))
+
+  def test_cruise_settings_require_standstill_and_disengagement(self):
+    received = {"carState", "selfdriveState"}
+    valid = received.copy()
+
+    class FakeSM(dict):
+      def all_checks(self, services):
+        return valid.issuperset(services)
+
+    car = SimpleNamespace(standstill=True, cruiseState=SimpleNamespace(enabled=False))
+    state = SimpleNamespace(started=False, ignition=False, engaged=False, sm=FakeSM(carState=car),
+                            received_since_started=received.__contains__, custom_settings=parse_custom_settings(None))
+
+    def check(expected):
+      for key in ("ParamCruiseMode", "ParamCruiseGap", "ParamCurveSpeedLimit", "ParamAutoEngage", "ParamGasSet5", "ParamAutoLaneChange"):
+        with self.subTest(key=key):
+          self.assertEqual(custom_setting_editable(key, state), expected)
+
+    for key in ("ParamCruiseGap", "ParamAutoEngage"):
+      self.assertFalse(custom_setting_editable(key, state))
+    state.custom_settings["ParamCruiseMode"] = 1
+    check(True)
+    state.ignition = True
+    check(False)
+    state.started = True
+    check(True)
+    car.standstill = False
+    check(False)
+    car.standstill = True
+    state.engaged = True
+    check(False)
+    state.engaged = False
+    car.cruiseState.enabled = True
+    check(False)
+    car.cruiseState.enabled = False
+    for signals in (received, valid):
+      for service in ("carState", "selfdriveState"):
+        signals.remove(service)
+        check(False)
+        signals.add(service)
+    check(True)
+    state.custom_settings["ParamCruiseMode"] = 0
+    for key in ("ParamCruiseGap", "ParamAutoEngage"):
+      self.assertFalse(custom_setting_editable(key, state))
 
   def test_safe_defaults_and_bad_input(self):
     for raw in (None, b'{bad', b'[]', '{"ParamCruiseMode": null}'):
