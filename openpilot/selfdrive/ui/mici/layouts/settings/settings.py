@@ -2,12 +2,14 @@ from openpilot.common.params import Params
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton
 from openpilot.selfdrive.ui.mici.layouts.settings.driving import DrivingLayoutMici
+from openpilot.selfdrive.ui.mici.layouts.settings.custom import CustomSettingsMici
 from openpilot.selfdrive.ui.mici.layouts.settings.network.network_layout import NetworkLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.developer import DeveloperLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.software import SoftwareLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.firehose import FirehoseLayout
 from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.multilang import tr
 
 
 class SettingsBigButton(BigButton):
@@ -44,11 +46,16 @@ class SettingsLayout(NavScroller):
     firehose_btn = SettingsBigButton("firehose", "", gui_app.texture("icons_mici/settings/firehose.png", 52, 62))
     firehose_btn.set_click_callback(lambda: gui_app.push_widget(firehose_panel))
 
+    custom_panel = CustomSettingsMici()
+    custom_btn = SettingsBigButton(tr("Custom"), "", gui_app.texture("icons_mici/settings.png", 64, 64))
+    custom_btn.set_click_callback(lambda: gui_app.push_widget(custom_panel))
+
     self._scroller.add_widgets([
       driving_btn,
       network_btn,
       self._device_button,
       software_btn,
+      custom_btn,
       firehose_btn,
       developer_btn,
     ])

@@ -794,3 +794,71 @@ msgstr[0] "{}분 전"
 msgid "✓ SUBSCRIBED"
 msgstr "✓ 구독됨"
 
+msgid "Custom"
+msgstr "커스텀"
+
+msgid "Log management"
+msgstr "로그 관리"
+
+msgid "Record driving logs"
+msgstr "주행 로그 기록"
+
+msgid "Save driving data and video on this device. Diagnostic logs are kept separately."
+msgstr "주행 데이터와 영상을 기기에 저장합니다. 진단 로그는 별도로 보관됩니다."
+
+msgid "Stored driving logs"
+msgstr "저장된 주행 로그"
+
+msgid "Delete all driving logs"
+msgstr "주행 로그 전체 삭제"
+
+msgid "Delete"
+msgstr "삭제"
+
+msgid "Permanently delete all driving logs and videos on this device?"
+msgstr "기기의 주행 로그와 영상을 모두 삭제할까요?\n삭제 후에는 복구할 수 없습니다."
+
+msgid "Deleting..."
+msgstr "삭제 중..."
+
+msgid "Calculating..."
+msgstr "계산 중..."
+
+msgid "Some logs remain"
+msgstr "일부 로그 남음"
+
+msgid "Deleted"
+msgstr "삭제 완료"
+
+msgid "Log operation failed"
+msgstr "로그 처리 실패"
+
+msgid "System"
+msgstr "시스템"
+
+msgid "Fast boot (Prebuilt)"
+msgstr "빠른 부팅 (Prebuilt)"
+
+msgid "Reuse a successful build. Updates, missing files or a failed boot trigger a rebuild."
+msgstr "정상 부팅한 빌드를 재사용합니다. 업데이트, 파일 누락, 부팅 실패 시 자동으로 다시 빌드합니다."
+
+msgid "Current boot mode"
+msgstr "현재 부팅 방식"
+
+msgid "Prebuilt"
+msgstr "빠른 부팅"
+
+msgid "Normal build"
+msgstr "일반 빌드"
+
+msgid "Rebuild on next boot"
+msgstr "다음 부팅 시 재빌드"
+
+msgid "Run the normal build once, keeping your fast boot preference."
+msgstr "빠른 부팅 설정을 유지하고 다음 부팅에만 일반 빌드를 실행합니다."
+
+msgid "Slide to reboot"
+msgstr "밀어서 재부팅"
+
+msgid "Slide to delete driving logs"
+msgstr "밀어서 주행 로그 전체 삭제"

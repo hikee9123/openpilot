@@ -9,6 +9,7 @@ venv/
 .idea
 .overlay_init
 .overlay_consistent
+/.fast_boot_ready
 .sconsign.dblite
 a.out
 .hypothesis
