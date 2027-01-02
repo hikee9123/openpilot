@@ -61,6 +61,7 @@ class CarController(CarControllerBase):
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
     self.cancel_counter = 0
+    self.lkas11_counter: int | None = None
     self.customCC = None
     if (CP.carFingerprint == CAR.HYUNDAI_AZERA_HEV_6TH_GEN and
         any(config.safetyModel == structs.CarParams.SafetyModel.hyundaiCommunity for config in CP.safetyConfigs)):
@@ -137,7 +138,18 @@ class CarController(CarControllerBase):
     sys_warning, sys_state, left_lane_warning, right_lane_warning = process_hud_alert(CC.enabled, self.car_fingerprint,
                                                                                       hud_control)
 
-    can_sends.append(hyundaican.create_lkas11(self.packer, self.frame, self.CP, apply_torque, apply_steer_req,
+    counter = self.frame
+    if self.customCC is not None and not self.CP.openpilotLongitudinalControl:
+      # During stock forwarding, prepare the next camera count even before MAIN rises.
+      # Once transmitting, advance once per send despite missing or batched camera samples.
+      if CS.lkas11_counter is not None and (not CS.out.cruiseState.available or self.lkas11_counter is None):
+        self.lkas11_counter = (CS.lkas11_counter + 1) % 16
+      elif self.lkas11_counter is not None:
+        self.lkas11_counter = (self.lkas11_counter + 1) % 16
+      if self.lkas11_counter is not None:
+        counter = self.lkas11_counter
+
+    can_sends.append(hyundaican.create_lkas11(self.packer, counter, self.CP, apply_torque, apply_steer_req,
                                               torque_fault, CS.lkas11, sys_warning, sys_state, CC.enabled,
                                               hud_control.leftLaneVisible, hud_control.rightLaneVisible,
                                               left_lane_warning, right_lane_warning))

@@ -529,8 +529,16 @@ class SelfdriveD:
       clear_event_types.add(ET.NO_ENTRY)
 
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
-    alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
-                                                                                self.state_machine.soft_disable_timer, pers])
+    alert_types = self.state_machine.current_alert_types
+    # MAIN in Park cannot generate pcmEnable. Show the refusal without requesting engagement.
+    if (not self.enabled and self.initialized and not self.CP.passive and CS.canValid and
+        CS.gearShifter == car.CarState.GearShifter.park and EventName.wrongGear in self.events.names and
+        self.CS_prev.canValid and CS.cruiseState.available and not self.CS_prev.cruiseState.available and
+        any(c.safetyModel == car.CarParams.SafetyModel.hyundaiCommunity for c in self.CP.safetyConfigs) and
+        ET.NO_ENTRY not in alert_types):
+      alert_types = [*alert_types, ET.NO_ENTRY]
+    alerts = self.events.create_alerts(alert_types, [self.CP, CS, self.sm, self.is_metric,
+                                                    self.state_machine.soft_disable_timer, pers])
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 

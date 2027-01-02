@@ -353,6 +353,12 @@ def modeld_lagging_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
   return NormalPermanentAlert("Driving Model Lagging", f"{sm['modelV2'].frameDropPerc:.1f}% frames dropped")
 
 
+def wrong_gear_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if CS.gearShifter == car.CarState.GearShifter.park and any(c.safetyModel == car.CarParams.SafetyModel.hyundaiCommunity for c in CP.safetyConfigs):
+    return NoEntryAlert("P단에서는 활성화할 수 없습니다", "오픈파일럿 사용 불가", priority=Priority.MID)
+  return NoEntryAlert("Gear not D")
+
+
 def wrong_car_mode_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   text = "Enable Adaptive Cruise to Engage"
   if CP.brand == "honda":
@@ -818,7 +824,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.wrongGear: {
     ET.SOFT_DISABLE: user_soft_disable_alert("Gear not D"),
-    ET.NO_ENTRY: NoEntryAlert("Gear not D"),
+    ET.NO_ENTRY: wrong_gear_alert,
   },
 
   # This alert is thrown when the calibration angles are outside of the acceptable range.

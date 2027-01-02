@@ -64,7 +64,7 @@ class TestHyundaiFingerprint(unittest.TestCase):
     fingerprint[2][0x485] = 4
     cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
     cc = structs.CarControl()
-    car_state = SimpleNamespace(lkas11={}, clu11={}, out=structs.CarState(), customCS=None)
+    car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=structs.CarState(), customCS=None)
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)), \
          patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lfahda_mfc", return_value=(0x485, b"", 0)) as hda:
@@ -117,7 +117,7 @@ class TestHyundaiFingerprint(unittest.TestCase):
     cc.enabled = True
     out = structs.CarState()
     out.cruiseState.available = True
-    car_state = SimpleNamespace(lkas11={}, clu11={}, out=out, customCS=object())
+    car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=SimpleNamespace())
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):
       for brake, regen, cancel, resume in ((False, False, False, False), (True, False, False, False),
@@ -150,12 +150,42 @@ class TestHyundaiFingerprint(unittest.TestCase):
       state = CarInterface.CarState(cp)
     values = defaultdict(lambda: defaultdict(float))
     values["TCS13"]["DriverOverride"] = 2
-    values_all = {"CLU11": {"CF_Clu_CruiseSwState": [0], "CF_Clu_CruiseSwMain": [0]}}
+    values_all = {"CLU11": {"CF_Clu_CruiseSwState": [0], "CF_Clu_CruiseSwMain": [0]},
+                  "LKAS11": {"CF_Lkas_MsgCount": [14, 15]}}
     parser = SimpleNamespace(vl=values, vl_all=values_all)
     ret = state.update({Bus.pt: parser, Bus.cam: parser})
     assert ret.brakePressed
     assert not ret.cruiseState.enabled
     fake_state.update.assert_called_once()
+    assert state.lkas11_counter == 15
+
+    values["TCS13"]["DriverOverride"] = 0
+    values["SCC11"]["MainMode_ACC"] = 1
+    values_all["CLU11"]["CF_Clu_CruiseSwMain"] = [1]
+    values_all["LKAS11"]["CF_Lkas_MsgCount"] = []
+    with patch.object(state, "parse_gear_shifter", return_value=structs.CarState.GearShifter.park):
+      ret = state.update({Bus.pt: parser, Bus.cam: parser})
+    assert state.lkas11_counter is None
+    assert ret.cruiseState.available and not ret.cruiseState.enabled and ret.blockPcmEnable
+
+  @patch("opendbc.car.hyundai.custom.interface.Params")
+  def test_community_lkas11_handover(self, params):
+    params.return_value.get_bool.return_value = False
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0].update({0x420: 8, 0x421: 8})
+    fingerprint[2][0x485] = 4
+    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
+    controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
+    cc = structs.CarControl()
+    cs = SimpleNamespace(lkas11=defaultdict(int), out=structs.CarState(), customCS=None)
+    for main, camera, expected in [(False, None, 0), (False, 13, 14), (False, 14, 15),
+                                   (True, 15, 0), (True, None, 1), (True, 2, 2), (True, 2, 3),
+                                   (False, 8, 9), (True, 9, 10)]:
+      cs.out.cruiseState.available = main
+      cs.lkas11_counter = camera
+      msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
+      assert msgs[0][0] == 0x340 and msgs[0][1][4] >> 4 == expected
+      controller.frame += 1
 
   def test_feature_detection(self):
     # LKA steering

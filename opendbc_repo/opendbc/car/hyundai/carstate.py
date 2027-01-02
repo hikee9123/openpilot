@@ -182,6 +182,8 @@ class CarState(CarStateBase):
 
     # save the entire LKAS11 and CLU11
     self.lkas11 = copy.copy(cp_cam.vl["LKAS11"])
+    counts = cp_cam.vl_all["LKAS11"]["CF_Lkas_MsgCount"]
+    self.lkas11_counter = int(counts[-1]) if counts else None
     self.clu11 = copy.copy(cp.vl["CLU11"])
     self.steer_state = cp.vl["MDPS12"]["CF_Mdps_ToiActive"]  # 0 NOT ACTIVE, 1 ACTIVE
     prev_cruise_buttons = self.cruise_buttons[-1]
@@ -207,6 +209,9 @@ class CarState(CarStateBase):
 
     if self.customCS is not None:
       self.customCS.update(ret, self, cp, cp_cruise, cp_cam)
+      if ret.gearShifter == structs.CarState.GearShifter.park:
+        ret.cruiseState.enabled = False
+        ret.blockPcmEnable = True
       # 브레이크 입력 중 커스텀 상태가 크루즈를 활성화하지 못하게 한다.
       if ret.brakePressed or ret.regenBraking:
         ret.cruiseState.enabled = False
