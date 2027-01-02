@@ -207,7 +207,7 @@ static void hyundai_community_rx_hook(const CANPacket_t *msg) {
       bool main_button = GET_BIT(msg, 3U);
       hyundai_common_cruise_buttons_check(cruise_button, main_button);
 
-      if ((cruise_button == HYUNDAI_BTN_CANCEL) || main_button)
+      if ( main_button)
       {
         //hyundai_common_cruise_state_check( true );
          enter_controls();
