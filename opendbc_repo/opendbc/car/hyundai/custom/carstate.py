@@ -11,6 +11,7 @@ from opendbc.car import structs as car
 from openpilot.cereal import log
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai.values import CAR, Buttons
+from opendbc.car.hyundai.custom.community_monitor import CommunityMonitor
 from opendbc.car.hyundai.custom.cruisebuttonctrl import ACK_TIMEOUT_NS, AI_DECEL_DEADBAND, FEEDBACK_MAX_AGE_NS, following_target_kph
 from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
@@ -49,6 +50,7 @@ class CarStateCustom:
   def __init__(self, CP, CS):
     self.CS = CS
     self.CP = CP
+    self.monitor = CommunityMonitor()
 
     # Messaging / Params
     self.sm = messaging.SubMaster(
@@ -235,7 +237,9 @@ class CarStateCustom:
 
   def _update_controls_allowed(self):
     """pandaStates 기반 제어 허용 플래그 업데이트"""
-    self.controlsAllowed = int(self.sm.all_checks(['pandaStates']) and any(ps.controlsAllowed for ps in self.sm['pandaStates']))
+    pandas = self.sm['pandaStates'] if self.sm.all_checks(['pandaStates']) else []
+    self.controlsAllowed = int(any(ps.controlsAllowed for ps in pandas))
+    self.monitor.update_bus(pandas[0].canState0 if len(pandas) else None)
 
   def _current_cruise_button(self):
     # 현재 차량 상태는 버튼 입력을 deque에 보관한다.
@@ -738,6 +742,10 @@ class CarStateCustom:
     ret.carSCustom.alertTextMsg1 = trace1.global_alertTextMsg1
     ret.carSCustom.alertTextMsg2 = trace1.global_alertTextMsg2
     ret.carSCustom.alertTextMsg3 = trace1.global_alertTextMsg3
+    monitor = getattr(self, 'monitor', None)
+    if monitor is not None:
+      faults = f"LKAS {int(monitor.camera_fault)} MDPS {int(monitor.mdps_fault)}"
+      ret.carSCustom.alertTextMsg3 = f"{faults} CAN {monitor.total_errors} CNT {monitor.counter_errors}"
 
 
   # ----------------------------
@@ -763,6 +771,14 @@ class CarStateCustom:
 
     # LFA/Engage 관리
     self.lfa_engage(ret)
+    if not self.CP.openpilotLongitudinalControl:
+      self.monitor.update_faults(cp_cam.vl_all["LKAS11"]["CF_Lkas_ToiFlt"], cp.vl_all["MDPS12"]["CF_Mdps_FailStat"])
+      if self.monitor.steer_fault:
+        # 이번 주행이 끝날 때까지 재진입을 막고 기존 steerUnavailable 경고와 즉시 해제를 사용한다.
+        ret.steerFaultPermanent = True
+        self.oldCruiseStateEnabled = False
+      if not self.monitor.buttons_ready:
+        self.button_target_kph = None
     self._auto_lane_change(ret)
 
     # 디버그 전송

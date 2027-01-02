@@ -63,6 +63,7 @@ class CarController(CarControllerBase):
     self.last_button_frame = 0
     self.cancel_counter = 0
     self.lkas11_counter: int | None = None
+    self.stock_lkas_prev = True
     self.customCC = None
     if (CP.carFingerprint == CAR.HYUNDAI_AZERA_HEV_6TH_GEN and
         any(config.safetyModel == structs.CarParams.SafetyModel.hyundaiCommunity for config in CP.safetyConfigs)):
@@ -78,11 +79,16 @@ class CarController(CarControllerBase):
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
 
     # >90 degree steering fault prevention
-    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
+    lat_active = CC.latActive
+    if self.customCC is not None and not self.CP.openpilotLongitudinalControl:
+      # 상위 제어기의 해제 명령이 한 주기 늦어도 새 조향 요청을 내보내지 않는다.
+      lat_active = (lat_active and CS.out.canValid and CS.out.cruiseState.available and
+                    not CS.out.steerFaultTemporary and not CS.out.steerFaultPermanent)
+    self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, lat_active,
                                                                        self.angle_limit_counter, MAX_ANGLE_FRAMES,
                                                                        MAX_ANGLE_CONSECUTIVE_FRAMES)
 
-    if not CC.latActive:
+    if not lat_active:
       apply_torque = 0
 
     self.apply_torque_last = apply_torque
@@ -119,7 +125,7 @@ class CarController(CarControllerBase):
     else:
       # Hold torque with induced temporary fault when cutting the actuation bit
       # FIXME: we don't use this with CAN FD?
-      torque_fault = CC.latActive and not apply_steer_req
+      torque_fault = lat_active and not apply_steer_req
 
       can_sends.extend(self.create_can_msgs(apply_steer_req, apply_torque, torque_fault, set_speed_in_units, accel,
                                             stopping, hud_control, actuators, CS, CC))
@@ -138,52 +144,59 @@ class CarController(CarControllerBase):
     counter = self.frame
     community_scc = self.customCC is not None and not self.CP.openpilotLongitudinalControl
     stock_lkas = community_scc and not CS.out.cruiseState.available
+    custom = CS.customCS if community_scc else None
     if community_scc:
-      # MAIN OFF에서도 순정 카운터를 추적해 MAIN ON 전환 시 연속성을 유지한다.
-      if CS.lkas11_counter is not None and (stock_lkas or self.lkas11_counter is None):
-        self.lkas11_counter = (CS.lkas11_counter + 1) % 16
-      elif self.lkas11_counter is not None:
-        self.lkas11_counter = (self.lkas11_counter + 1) % 16
-      if self.lkas11_counter is not None:
-        counter = self.lkas11_counter
+      # MAIN ON 첫 송신은 실제 차량 방향 마지막 송신을 기준으로 한다.
+      # 이후에는 지연·중복된 송신 확인 메시지가 카운터를 되돌리지 않게 한다.
+      if stock_lkas:
+        self.lkas11_counter = None
+      else:
+        if self.stock_lkas_prev and custom is not None and custom.monitor.returned_counter is not None:
+          self.lkas11_counter = custom.monitor.returned_counter
+        if self.lkas11_counter is None:
+          self.lkas11_counter = CS.lkas11_counter
+        if self.lkas11_counter is not None:
+          counter = (self.lkas11_counter + 1) % 16
+        self.lkas11_counter = counter % 16
+      self.stock_lkas_prev = stock_lkas
 
     # IG HEV Community의 MAIN OFF에서는 Panda가 카메라 LKAS11을 그대로 전달한다.
     # 흰색 대기 표시와 소등·경고를 순정에 맡기고 호스트 대체 프레임을 만들지 않는다.
     if not stock_lkas:
-      sys_warning, sys_state, left_lane_warning, right_lane_warning = process_hud_alert(CC.enabled, self.car_fingerprint, hud_control)
+      enabled = CC.enabled and not (community_scc and (CS.out.steerFaultTemporary or CS.out.steerFaultPermanent))
+      sys_warning, sys_state, left_lane_warning, right_lane_warning = process_hud_alert(enabled, self.car_fingerprint, hud_control)
       can_sends.append(hyundaican.create_lkas11(self.packer, counter, self.CP, apply_torque, apply_steer_req,
-                                               torque_fault, CS.lkas11, sys_warning, sys_state, CC.enabled,
+                                               torque_fault, CS.lkas11, sys_warning, sys_state, enabled,
                                                hud_control.leftLaneVisible, hud_control.rightLaneVisible,
                                                left_lane_warning, right_lane_warning))
 
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
       # A target is valid only when this control cycle actually selects one.
-      if self.customCC is not None and getattr(CS, "customCS", None) is not None:
-        CS.customCS.button_target_kph = None
-      if (self.customCC is not None and (getattr(CS, "customCS", None) is None or not CC.enabled or
-          CC.cruiseControl.cancel or CC.cruiseControl.resume or
-          CS.out.brakePressed or CS.out.regenBraking or not CS.out.cruiseState.available)):
+      if custom is not None:
+        custom.button_target_kph = None
+      inhibit = community_scc and (custom is None or not custom.monitor.buttons_ready or not custom.controlsAllowed or not CS.out.canValid or
+                                   not CS.out.cruiseState.available or not CC.enabled or CC.cruiseControl.cancel or
+                                   CS.out.brakePressed or CS.out.regenBraking or CS.out.steerFaultTemporary or CS.out.steerFaultPermanent)
+      if community_scc and (inhibit or CC.cruiseControl.resume):
         self.customCC.gas_set.inhibit()
-      if self.customCC is not None and (CC.cruiseControl.cancel or CS.out.brakePressed or CS.out.regenBraking):
+      if inhibit:
         self.customCC.NC.reset()
       if self.cancel_counter > CANCEL_BUTTON_DELAY_FRAMES:
         can_sends.append(hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.CANCEL, self.CP))
+      elif inhibit:
+        return can_sends
       elif CC.cruiseControl.resume:
-        # A standstill RES request bypasses the community button state machine.
-        custom = getattr(CS, "customCS", None) if self.customCC is not None else None
-        # A missing UI heartbeat also sets cruise_set_mode to zero. Only an
-        # explicit, live OFF setting may use the stock resume path.
-        resume_ok = self.customCC is None
-        if custom is not None and custom.cruise_settings_valid and not custom.scc_button_failed:
-          resume_ok = not custom.cruise_set_mode or (
-            CC.enabled and CS.out.cruiseState.available and not CC.cruiseControl.cancel and
-            not CS.out.brakePressed and not CS.out.regenBraking and not CS.out.gasPressed and
-            not custom.clu_Main and CS.cruise_buttons[-1] == Buttons.NONE and can_resume(CS))
+        # IG HEV는 설정 모드와 무관하게 정차당 한 번만 RES를 요청한다.
+        resume_ok = custom is None or (
+          custom.cruise_settings_valid and not custom.scc_button_failed and
+          custom.acc_active and CS.out.cruiseState.standstill and not custom.standstill_resume_sent and not CS.out.gasPressed and
+          not custom.clu_Main and CS.cruise_buttons[-1] == Buttons.NONE and
+          (not custom.cruise_set_mode or can_resume(CS)))
         # send resume at a max freq of 10Hz
         if resume_ok and (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
           msg = hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)
-          if custom is not None and custom.cruise_set_mode:
+          if custom is not None:
             can_sends.append(msg)
             custom.standstill_resume_sent = True
             self.last_button_frame = self.frame
@@ -191,9 +204,7 @@ class CarController(CarControllerBase):
             can_sends.extend([msg] * 25)
             if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
               self.last_button_frame = self.frame
-      elif (self.customCC is not None and getattr(CS, "customCS", None) is not None and
-            CS.out.cruiseState.available and not CC.cruiseControl.cancel and
-            not CS.out.brakePressed and not CS.out.regenBraking):
+      elif custom is not None:
         self.customCC.create_button_messages(self.packer, can_sends, CC, CS, self.frame)
 
     if self.frame % 2 == 0 and self.CP.openpilotLongitudinalControl:

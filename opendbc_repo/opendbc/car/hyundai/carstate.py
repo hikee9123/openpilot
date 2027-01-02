@@ -209,10 +209,13 @@ class CarState(CarStateBase):
 
     if self.customCS is not None:
       self.customCS.update(ret, self, cp, cp_cruise, cp_cam)
+      if not self.CP.openpilotLongitudinalControl and (not ret.cruiseState.available or ret.steerFaultPermanent):
+        # MAIN OFF 또는 조향 차단 시 독립 인게이지만 해제한다. 순정 SCC 상태는 CANCEL 판단에 필요하다.
+        ret.cruiseState.enabled = cp_cruise.vl["SCC12"]["ACCMode"] != 0
+        ret.blockPcmEnable = True
       if ret.gearShifter == structs.CarState.GearShifter.park:
         ret.cruiseState.enabled = False
         ret.blockPcmEnable = True
-
 
     return ret
 

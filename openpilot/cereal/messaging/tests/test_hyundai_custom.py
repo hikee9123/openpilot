@@ -243,7 +243,7 @@ class TestDriverMaximum(unittest.TestCase):
     self.tick(gas=True)
     sends = []
     controller.create_button_messages(packer, sends, structs.CarControl.new_message(enabled=True), self.cs, 0)
-    self.assertTrue(sends)
+    self.assertEqual(len(sends), 1)
     self.tick(Buttons.SET_DECEL)
     self.signals["SCC12"]["ACCMode"] = 1
     self.signals["SCC11"]["VSetDis"] = 36

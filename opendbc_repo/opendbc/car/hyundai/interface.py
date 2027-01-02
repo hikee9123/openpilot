@@ -22,6 +22,12 @@ class CarInterface(CarInterfaceBase):
 
   DRIVABLE_GEARS = (structs.CarState.GearShifter.sport, structs.CarState.GearShifter.manumatic)
 
+  def update(self, can_packets) -> structs.CarState:
+    # 일반 파서는 버스 0과 2만 처리하므로 송신 완료 프레임은 따로 확인한다.
+    if self.CS.customCS is not None and not self.CP.openpilotLongitudinalControl:
+      self.CS.customCS.monitor.observe(can_packets)
+    return super().update(can_packets)
+
   @staticmethod
   def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
     ret.brand = "hyundai"

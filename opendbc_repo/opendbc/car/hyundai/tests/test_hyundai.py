@@ -116,10 +116,12 @@ class TestHyundaiFingerprint(unittest.TestCase):
     cc = structs.CarControl()
     cc.enabled = True
     out = structs.CarState()
+    out.canValid = True
     out.cruiseState.available = True
     custom = SimpleNamespace(cruise_set_mode=1, driver_max_speed_kph=90, plan_accel_allowed=False, VSetDis=80,
                              clu_Main=False, clu_Vanz=0, controlsAllowed=True, cruise_settings_valid=True, scc_button_failed=False,
-                             standstill_resume_sent=False, pending_speed_press=None, pending_res=None)
+                             standstill_resume_sent=False, pending_speed_press=None, pending_res=None, acc_active=True,
+                             monitor=SimpleNamespace(buttons_ready=True, returned_counter=None))
     car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=custom, cruise_buttons=[0])
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):
@@ -152,6 +154,12 @@ class TestHyundaiFingerprint(unittest.TestCase):
           custom.cruise_set_mode, custom.cruise_settings_valid, custom.scc_button_failed = mode, fresh, failed
           msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
           assert not any(addr == 0x4F1 for addr, _, _ in msgs)
+        custom.cruise_set_mode, custom.scc_button_failed = 0, False
+        for ready, expected in ((False, 0), (True, 1), (True, 0)):
+          controller.frame += 20
+          custom.monitor.buttons_ready = ready
+          msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
+          assert sum(addr == 0x4F1 for addr, _, _ in msgs) == expected
 
   @patch("opendbc.car.hyundai.custom.interface.Params")
   def test_community_custom_state_brake_priority(self, params):
@@ -212,6 +220,14 @@ class TestHyundaiFingerprint(unittest.TestCase):
         assert len(lkas) == 1 and lkas[0][4] >> 4 == expected
         assert lkas[0][7] & 7 == 1  # MAIN ON, 제어 해제 시 흰색 표시
       controller.frame += 1
+
+    # 직전 송신 완료 카운터가 있으면 카메라 입력보다 우선하고, 이후 지연 수신은 무시한다.
+    cs.customCS = SimpleNamespace(monitor=SimpleNamespace(returned_counter=15, buttons_ready=False))
+    for main, camera, expected in ((False, 13, None), (True, 1, 0), (True, 2, 1)):
+      cs.out.cruiseState.available = main
+      cs.lkas11_counter = camera
+      msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
+      self.assertEqual([d[4] >> 4 for a, d, _ in msgs if a == 0x340], [] if expected is None else [expected])
 
   @patch("opendbc.car.hyundai.custom.interface.Params")
   def test_ig_main_off_stock_lkas_display(self, params):

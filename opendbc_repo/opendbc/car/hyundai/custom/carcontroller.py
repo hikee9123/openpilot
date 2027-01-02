@@ -13,7 +13,6 @@ class CarControllerCustom:
   def __init__(self, CP):
     self.CP = CP
     self.NC = CruiseButtonCtrl( CP)
-    self.resume_cnt = 0
     self.gas_set = GasSet5()
 
   def _gas_set_allowed(self, CC, CS, now_ns):
@@ -66,11 +65,6 @@ class CarControllerCustom:
       if not CS.customCS.acc_active and btn_signal == Buttons.SET_DECEL:
         # A looped-back automatic SET must never look like a manual preset request.
         CS.customCS.clear_max_preset()
-      if CS.customCS.acc_active:
-        counter = (int(CS.clu11['CF_Clu_AliveCnt1']) + 1) % 16
-        can_sends.append(hyundaican.create_clu11(packer, counter, CS.clu11, btn_signal, self.CP))
-      else:
-        can_sends.extend([hyundaican.create_clu11(packer, self.resume_cnt, CS.clu11, btn_signal, self.CP)] * 2)
-        self.resume_cnt += 1
-    else:
-      self.resume_cnt = 0
+      # SCC 진입 전에도 같은 CLU11을 두 번 연속 송신하지 않는다.
+      counter = (int(CS.clu11['CF_Clu_AliveCnt1']) + 1) % 16
+      can_sends.append(hyundaican.create_clu11(packer, counter, CS.clu11, btn_signal, self.CP))
