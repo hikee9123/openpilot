@@ -2,8 +2,8 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from openpilot.selfdrive.ui.custom_settings import (button_target_speed, custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
-                                                   update_custom_setting, vehicle_info_lines)
+from openpilot.selfdrive.ui.custom_settings import (button_target_speed, custom_setting_editable, debug_info_rows, migrate_lane_change_delay,
+                                                   parse_custom_settings, update_custom_setting, vehicle_info_lines)
 
 
 class FakeParams:
@@ -105,20 +105,28 @@ class TestCustomSettings(unittest.TestCase):
     settings = parse_custom_settings('{"ShowSpeedCandidate":1}')
     self.assertEqual(vehicle_info_lines(state, settings), [])
 
-  def test_speed_comparison_is_debug_only(self):
+  def test_debug_rows_are_separate_from_vehicle_info(self):
     sample = SimpleNamespace(valid=True, shadowKph=86.4, sccKph=90, aTarget=-1., mpcKph=110)
-    data = SimpleNamespace(supportedCars=["IG"], speedComparison=sample, buttonTargetValid=True, buttonTargetKph=100,
-                           alertTextMsg1="diagnostic", alertTextMsg2="", alertTextMsg3="")
+    data = SimpleNamespace(supportedCars=["IG"], speedComparison=sample, buttonTargetValid=True, buttonTargetKph=100, gapSet=3,
+                           alertTextMsg1="MD=1", alertTextMsg2="", alertTextMsg3="IG=1")
     state = SimpleNamespace(carSCustom=data, aEgo=-0.4)
-    settings = parse_custom_settings(None)
-    self.assertEqual(vehicle_info_lines(state, settings), [])
+    settings = parse_custom_settings('{"ShowCruiseGap":1}')
+    self.assertEqual(debug_info_rows(state, settings), ((), ()))
     settings["ShowDebugMessage"] = 1
-    lines = vehicle_info_lines(state, settings)
-    self.assertEqual(lines[0], "diagnostic")  # keep existing rows still when comparison is unavailable
-    self.assertIn("BTN 100.0", lines[1])
-    self.assertIn("SIM 86.4", lines[1])
+    self.assertEqual(vehicle_info_lines(state, settings), ["Cruise gap 3"])
+    metrics, messages = debug_info_rows(state, settings)
+    self.assertEqual(metrics, ("BTN 100.0   SIM 86.4 km/h", "SCC 90   MPC 110.0 km/h", "aT -1.00   aE -0.40 m/s²"))
+    self.assertEqual(messages, ("MD=1", "", "IG=1"))
     sample.valid = False
-    self.assertEqual(vehicle_info_lines(state, settings), ["diagnostic"])
+    self.assertEqual(debug_info_rows(state, settings), ((), messages))
+    sample.valid = True
+    data.buttonTargetValid = False
+    self.assertEqual(debug_info_rows(state, settings), ((), messages))
+    data.buttonTargetValid = True
+    data.alertTextMsg1 = data.alertTextMsg3 = ""
+    self.assertEqual(debug_info_rows(state, settings), (metrics, ()))
+    data.supportedCars = []
+    self.assertEqual(debug_info_rows(state, settings), ((), ()))
 
 
 if __name__ == "__main__":
