@@ -266,7 +266,7 @@ class TestDriverMaximum(unittest.TestCase):
     self.signals["SCC11"]["VSetDis"] = 70
     self.tick(Buttons.RES_ACCEL)
     self.assertEqual(self.tick(), 101)
-    for button, expected in ((Buttons.RES_ACCEL, 105), (Buttons.SET_DECEL, 100)):
+    for button, expected in ((Buttons.RES_ACCEL, 110), (Buttons.SET_DECEL, 100)):
       for _ in range(55):
         self.tick(button)
       self.assertEqual(self.tick(), expected)
@@ -274,6 +274,16 @@ class TestDriverMaximum(unittest.TestCase):
     self.assertEqual(self.tick(), 99)
     self.tick(Buttons.GAP_DIST)
     self.assertEqual(self.tick(), 99)
+
+  def test_active_hold_repeats_by_ten_without_extra_release_step(self):
+    self.tick(Buttons.SET_DECEL)
+    self.assertEqual(self.tick(), 99)
+    for button, targets in ((Buttons.SET_DECEL, (90, 80)), (Buttons.RES_ACCEL, (90, 100))):
+      for target in targets:
+        for _ in range(54):
+          self.tick(button)
+        self.assertEqual(self.tick(button), target)
+      self.assertEqual(self.tick(), targets[-1])
 
   def test_cancel_waits_for_new_session_and_valid_speed(self):
     self.assertEqual(self.tick(Buttons.CANCEL), 0)

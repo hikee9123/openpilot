@@ -497,7 +497,7 @@ class CarStateCustom:
           target = int(self.clu_Vanz)
         self._wait_button_release = True
       elif self.cruise_buttons_time % self.RESUME_LONGPRESS_FRAMES == 0:
-        step = 5 if self.acc_active else 10
+        step = 10
         target = (target // step + 1) * step if button == Buttons.RES_ACCEL else (target - 1) // step * step
       else:
         return None
