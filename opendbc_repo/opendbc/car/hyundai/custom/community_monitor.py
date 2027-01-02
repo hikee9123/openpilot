@@ -14,7 +14,9 @@ class CommunityMonitor:
     self._bus_counts = None
     self._bus_ready = False
     self._main_on = False
+    self._main_off_ns: int | None = None
     self._main_pressed = False
+    self._require_main_press = False
     self.release_pending = False
     self.entry_blocked = False
     self._mdps_idle_ns: int | None = None
@@ -41,6 +43,15 @@ class CommunityMonitor:
   def _fresh(self, now: int, timestamp: int | None) -> bool:
     return timestamp is not None and 0 <= now - timestamp <= self.FRESH_NS
 
+  @staticmethod
+  def _camera_idle(data: bytes) -> bool:
+    # 조향 요청과 토크가 모두 해제되고 상태 15도 해소되어야 한다.
+    return data[2] == 0 and (data[3] & 0x1F) == 4 and (data[0] & 0x3C) != 0x3C
+
+  def _stock_idle(self, now: int) -> bool:
+    return (self._bus_ready and not self.can_fault and self._fresh(now, self._main_off_ns) and
+            self._fresh(now, self._mdps_idle_ns) and self._fresh(now, self._camera_idle_ns))
+
   def _observe_packet(self, timestamp, frames):
     was_on = self._main_on
     if not self._fresh(timestamp, self._returned_ns):
@@ -56,9 +67,12 @@ class CommunityMonitor:
         pressed = bool(data[0] & 8)
         if was_on and pressed and not self._main_pressed:
           self.release_pending = True
+        if not was_on and pressed and not self._main_pressed and not self.camera_fault:
+          self._require_main_press = False
         self._main_pressed = pressed
       elif src == 0 and address == 0x420 and len(data) == 8:
         self._main_on = bool(data[0] & 1)
+        self._main_off_ns = None if self._main_on else timestamp
       elif src == 0 and address == 0x251 and len(data) == 8:
         # MDPS12 체크섬, 조향 불가·작동·이상·실패 상태를 모두 확인한다.
         valid = (sum(data) - data[3]) % 256 == data[3]
@@ -67,9 +81,7 @@ class CommunityMonitor:
         valid = (sum(data[:6]) + data[7]) % 256 == data[6]
         count = data[4] >> 4
         if src == 2:
-          # 순정 조향 요청과 토크가 모두 해제된 경우에만 인계한다. 상태 15는 점검 중인 값이다.
-          idle = data[2] == 0 and (data[3] & 0x1F) == 4 and (data[0] & 0x3C) != 0x3C
-          self._camera_idle_ns = timestamp if valid and idle else None
+          self._camera_idle_ns = timestamp if valid and self._camera_idle(data) else None
           if not self._main_on:
             self._stock_frame = data if valid else None
             self._stock_ns = timestamp
@@ -84,7 +96,7 @@ class CommunityMonitor:
           self.rejected_counter = count
 
     if not self._main_on:
-      # 순정 복귀를 기다리게 하지 않는다. 기존 고장 기록은 유지한다.
+      # 순정 프레임 전달 자체는 지연하지 않는다.
       self.release_pending = self.entry_blocked = False
       self.handover_counter = None
       if was_on:
@@ -92,16 +104,19 @@ class CommunityMonitor:
         self._stock_echo = None
       # OFF 시 임의로 카운터를 건너뛰거나 순정 송신을 지연하지 않는다.
       # 카메라와 일치하는 연속 2건의 송신 완료를 확인한 뒤에만 재진입을 허용한다.
-      if self.awaiting_sync and echo is not None:
+      if self.camera_fault and (not self._stock_idle(timestamp) or (echo is not None and not self._camera_idle(echo))):
+        self._stock_echo = None
+      elif self.awaiting_sync and echo is not None:
         if echo in (self._stock_frame, previous_stock):
           if self._stock_echo is not None and self.returned_counter == (self._stock_echo + 1) % 16:
             self.awaiting_sync = False
+            self.camera_fault = False
           self._stock_echo = self.returned_counter
         else:
           self._stock_echo = None
     elif not was_on:
-      self.entry_blocked = self.awaiting_sync or not (self._fresh(timestamp, self._camera_idle_ns) and
-                                                       self._fresh(timestamp, self._mdps_idle_ns))
+      idle = self._fresh(timestamp, self._camera_idle_ns) and self._fresh(timestamp, self._mdps_idle_ns)
+      self.entry_blocked = self._require_main_press or self.awaiting_sync or not idle
       # ON 뒤에 수신된 카메라 프레임은 이미 Panda가 차단했을 수 있다.
       self.handover_counter = self.returned_counter
       if self.handover_counter is None and self._stock_frame is not None:
@@ -119,8 +134,14 @@ class CommunityMonitor:
       self._observe_packet(timestamp, frames)
 
   def update_faults(self, camera_faults, mdps_faults):
-    # 한 묶음 안에서 사라진 이상도 기록한다. MAIN 재조작으로 조향이 반복 진입하지 않도록 한다.
-    self.camera_fault |= any(camera_faults)
+    # 카메라 이상은 즉시 차단하고 MAIN OFF에서 순정 복귀를 새로 확인한다.
+    # 정상 비트 수신만으로 해제하지 않는다. MDPS 실패는 주행 내내 유지한다.
+    if any(camera_faults):
+      self.camera_fault = True
+      self._require_main_press = True
+      self.awaiting_sync = True
+      self._stock_echo = None
+      self._camera_idle_ns = self._mdps_idle_ns = self._main_off_ns = None
     self.mdps_fault |= any(mdps_faults)
 
   def update_bus(self, bus):

@@ -186,7 +186,7 @@ class CarController(CarControllerBase):
       if custom is not None:
         custom.button_target_kph = None
       inhibit = community_scc and (custom is None or not custom.monitor.buttons_ready or not custom.controlsAllowed or not CS.out.canValid or
-                                   not CS.out.cruiseState.available or not CC.enabled or CC.cruiseControl.cancel or
+                                   not CS.out.cruiseState.available or CS.out.accFaulted or not CC.enabled or CC.cruiseControl.cancel or
                                    CS.out.brakePressed or CS.out.regenBraking or CS.out.steerFaultTemporary or CS.out.steerFaultPermanent)
       if community_scc and (inhibit or CC.cruiseControl.resume):
         self.customCC.gas_set.inhibit()

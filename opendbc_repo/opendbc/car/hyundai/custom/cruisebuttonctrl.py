@@ -387,9 +387,7 @@ class CruiseButtonCtrl:
     custom = CS.customCS
     maximum = custom.driver_max_speed_kph
     following = custom.cruiseGap > 0 and custom.cruiseGap == custom.gapSet
-    if (maximum is None or CS.out.gasPressed or (following and not custom.speed_plan_valid) or custom.scc_button_failed or
-        not custom.controlsAllowed or custom.clu_Main or (CS.out.standstill and not CS.out.cruiseState.standstill) or
-        (self._state != State.IDLE and following != self._target_from_following)):
+    if ( CS.out.standstill and not CS.out.cruiseState.standstill):
       self.reset()
       return None
 
@@ -402,19 +400,27 @@ class CruiseButtonCtrl:
     # Re-evaluate on every tick, including a press already in progress.
     self.VSetDis = custom.VSetDis
     self._update_max_recovery(maximum)
+    above_max = self.VSetDis > maximum
+    # SET can request a restart at a stop. Do not arm either button for an
+    # overshoot until SCC and wheel speeds both report movement. Recheck MAX then.
+    if  CS.out.cruiseState.standstill:
+      self.reset()
+      return None
     pending = custom.pending_speed_press
     if pending is not None and self.VSetDis != pending.vset:
-      if self.VSetDis > pending.vset and self.VSetDis > maximum:
-        # A late increase must not latch out correction while above MAX.
+      if self.VSetDis > pending.vset:
+        # Preserve the SET deadline even if a late increase crosses MAX on a later tick.
         custom.pending_speed_press = replace(pending, vset=self.VSetDis)
-      elif self.VSetDis > pending.vset:
-        custom.scc_button_failed = True
-        custom.pending_speed_press = None
-        self.reset()
-        return None
+        if not above_max:
+          custom.scc_button_failed = True
       elif pending.vset - self.VSetDis >= pending.attempts or custom.scc_vset_ns >= pending.sent_ns + ACK_TIMEOUT_NS:
         # Wait for possible delayed SETs when only part of the decrease has arrived.
         custom.pending_speed_press = None
+    # A direction fault still inhibits RES and normal tracking. Only correct an
+    # observed overshoot while moving, using the same feedback and retry checks.
+    if custom.scc_button_failed and not above_max:
+      self.reset()
+      return None
     self.target_speed = following_target_kph(custom, CS.out.vEgo) if following else maximum
     self._target_from_following = following
     if ((self._state in (State.STANDSTILL, State.RESUME) and not CS.out.cruiseState.standstill) or
@@ -425,7 +431,7 @@ class CruiseButtonCtrl:
     if btn_signal is not None and self._state in (State.ACCEL, State.DECEL):
       self._goto(State.HOLD_NONE)
       btn_signal = self._request_speed_step(CS, btn_signal)
-      if custom.scc_button_failed:
+      if custom.scc_button_failed and not above_max:
         self.reset()
         return None
     if self._state not in (State.STANDSTILL, State.RESUME):

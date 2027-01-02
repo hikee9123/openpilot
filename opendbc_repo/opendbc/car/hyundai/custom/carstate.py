@@ -81,6 +81,7 @@ class CarStateCustom:
     self.speed_inputs_valid = False
     self.cruise_settings_valid = False
     self.scc_vset_ns = 0
+    self.scc_no_message = False
     self.scc_button_failed = False
     self.pending_speed_press = None  # SET retries have their own counter, independent of RES feedback.
     self.pending_res = None
@@ -421,6 +422,7 @@ class CarStateCustom:
     button = self._current_cruise_button()
     self.speed_inputs_valid = False
     self.scc_vset_ns = 0
+    self.scc_no_message = False
     if not self.acc_active or not self.mainMode_ACC or not ret.cruiseState.standstill:
       self.standstill_resume_sent = False
     if not self.mainMode_ACC or not self.acc_active:
@@ -477,6 +479,9 @@ class CarStateCustom:
 
     self.speed_inputs_valid = True
     self.scc_vset_ns = vset_ns
+    # No Message is an explicit display value, not a missing CAN frame.
+    self.scc_no_message = (self._vl(cp_cruise, "SCC11", "SCCInfoDisplay", None) == 0 and
+                           cp_cruise.ts_nanos["SCC11"].get("SCCInfoDisplay") == vset_ns)
     # Only a newer SCC11 reporting a higher setting acknowledges a speed increase.
     # Expired requests release headroom without counting as a confirmed increase.
     if (self.pending_res is not None and vset_ns > self.pending_res.sent_ns and
@@ -693,6 +698,10 @@ class CarStateCustom:
     maximum = self.driver_max_speed_kph if self.acc_active else None
     carSCustom.driverMaxSpeedKph = maximum or 0
     carSCustom.sccAboveMax = maximum is not None and self.VSetDis > maximum
+    # SET can resume the car. Record the live difference without queuing presses.
+    if (carSCustom.sccAboveMax and ret.standstill and not ret.cruiseState.standstill and self.scc_no_message and
+        0 <= time.monotonic_ns() - self.scc_vset_ns <= FEEDBACK_MAX_AGE_NS):
+      carSCustom.sccStoppedExcessKph = int(self.VSetDis - maximum)
     res_timeout = (maximum is not None and self.VSetDis < maximum and self.pending_res is not None and
                    (len(self.pending_res.sent_times) > 1 or self.scc_vset_ns >= self.pending_res.sent_ns + ACK_TIMEOUT_NS))
     if not self.acc_active:
@@ -701,7 +710,7 @@ class CarStateCustom:
     target = getattr(self, 'button_target_kph', None)
     age = time.monotonic_ns() - getattr(self, 'button_target_time_ns', 0)
     following = getattr(self, 'cruiseGap', 0) > 0 and self.cruiseGap == self.gapSet
-    valid_target = (target is not None and maximum is not None and not self.scc_button_failed and
+    valid_target = (target is not None and maximum is not None and (not self.scc_button_failed or carSCustom.sccAboveMax) and
                     math.isfinite(target) and 30 <= target <= maximum and
                     0 <= age <= 200_000_000 and self.acc_active and self.cruise_set_mode != 0 and
                     getattr(self, 'button_target_following', False) == following and
@@ -780,7 +789,7 @@ class CarStateCustom:
     if not self.CP.openpilotLongitudinalControl:
       self.monitor.update_faults(cp_cam.vl_all["LKAS11"]["CF_Lkas_ToiFlt"], cp.vl_all["MDPS12"]["CF_Mdps_FailStat"])
       if self.monitor.steer_fault:
-        # 이번 주행이 끝날 때까지 재진입을 막고 기존 steerUnavailable 경고와 즉시 해제를 사용한다.
+        # 즉시 해제한다. 카메라의 순정 복귀 확인과 MDPS 고장 유지는 monitor가 담당한다.
         ret.steerFaultPermanent = True
         self.oldCruiseStateEnabled = False
       if not self.monitor.buttons_ready:

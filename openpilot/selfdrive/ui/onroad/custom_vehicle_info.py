@@ -67,7 +67,7 @@ class CustomVehicleInfo(Widget):
     lines = []
     if ui_state.received_since_started("carState") and ui_state.sm.all_checks(["carState"]):
       state = ui_state.sm["carState"]
-      warning = scc_warning(state.carSCustom, tr)
+      warning = scc_warning(state.carSCustom, tr, standstill=state.standstill or state.cruiseState.standstill)
       if warning and get_alert(ui_state.sm) is None:
         self._draw_scc_warning(rect, warning)
         return

@@ -138,6 +138,16 @@ class TestHyundaiFingerprint(unittest.TestCase):
           assert controller.customCC.create_button_messages.call_count == int(not (brake or regen or cancel or resume))
           assert controller.customCC.NC.reset.call_count == int(brake or regen or cancel)
 
+      # Button response errors permit MAX correction, a vehicle ACC fault does not.
+      cc.cruiseControl.resume = False
+      custom.scc_button_failed, custom.VSetDis, custom.driver_max_speed_kph = True, 50, 30
+      out.accFaulted = True
+      controller.customCC.create_button_messages.reset_mock()
+      controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
+      controller.customCC.create_button_messages.assert_not_called()
+      out.accFaulted = False
+      custom.scc_button_failed, custom.driver_max_speed_kph = False, 90
+
       # The regular standstill resume path must respect the same limits as custom buttons.
       cc.cruiseControl.resume = True
       controller.frame = 100

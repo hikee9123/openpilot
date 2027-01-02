@@ -1019,6 +1019,9 @@ msgstr "빠른 부팅 설정을 유지하고 다음 부팅에만 일반 빌드�
 msgid "SCC above MAX - auto adjustment stopped"
 msgstr "SCC 설정속도 MAX 초과 · 자동 조절 중단"
 
+msgid "SCC above MAX - adjustment paused while stopped"
+msgstr "SCC 설정속도 MAX 초과 · 정차 중 보정 대기"
+
 msgid "SCC not responding - check set speed"
 msgstr "SCC 응답 없음 · 설정속도를 확인하세요"
 

@@ -147,12 +147,16 @@ def button_target_speed(car_state, live, enabled):
   return None
 
 
-def scc_warning(data, tr=lambda text: text):
-  if data.sccButtonFailed:
-    if data.sccAboveMax:
+def scc_warning(data, tr=lambda text: text, *, standstill=False):
+  if data.sccAboveMax:
+    if standstill:
+      return tr("SCC above MAX - adjustment paused while stopped")
+    if data.sccButtonFailed and not data.buttonTargetValid:
       return tr("SCC above MAX - auto adjustment stopped")
+    return tr("SCC set speed above MAX")
+  if data.sccButtonFailed:
     return tr("SCC not responding - check set speed")
-  return tr("SCC set speed above MAX") if data.sccAboveMax else ""
+  return ""
 
 
 def vehicle_info_lines(car_state, settings, translate=lambda text: text):

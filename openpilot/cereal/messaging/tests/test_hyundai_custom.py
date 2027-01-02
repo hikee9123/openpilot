@@ -636,6 +636,125 @@ class TestDriverMaximum(unittest.TestCase):
     self.assertEqual(self.run_speed_buttons(54, 200, wrong_response), [(2, Buttons.SET_DECEL)])
     self.assertTrue(self.state.scc_button_failed)
 
+  def test_stopped_scc_excess_tracks_current_max_without_pressing_buttons(self):
+    self.state._driver_max_kph = 30
+    self.out.standstill = True
+    self.out.vEgo = self.out.vEgoCluster = 0.
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 0
+    scc = self.signals["SCC11"]
+    ctrl = CruiseButtonCtrl(self.cp)
+    self.state.speed_plan_valid = False  # The planner may be holding a stop.
+    now = time.monotonic_ns()
+    with patch("time.monotonic_ns") as clock:
+      for frame, (vset, maximum, display, expected) in enumerate((
+        (50, 30, 0, 20), (49, 30, 0, 19), (49, 40, 0, 9), (40, 40, 0, 0), (39, 40, 0, 0),
+        (50, 30, 4, 0), (50, 30, 3, 0), (50, 30, None, 0), (50, 30, 0, 20),
+      )):
+        clock.return_value = now + frame * 600_000_000
+        self.state._driver_max_kph = maximum
+        scc["VSetDis"] = vset
+        if display is None:
+          scc.pop("SCCInfoDisplay")
+        else:
+          scc["SCCInfoDisplay"] = display
+        self.out.cruiseState.standstill = display == 4
+        self.tick()
+        self.assertIsNone(ctrl.update(None, self.cs, frame))
+        self.state._send_debug(self.out, SimpleNamespace(vl={}))
+        self.assertEqual(self.out.carSCustom.sccStoppedExcessKph, expected)
+        self.assertFalse(self.out.carSCustom.buttonTargetValid)
+        self.assertIsNone(self.state.pending_speed_press)
+        self.assertIsNone(self.state.pending_res)
+      with structs.CarState.from_bytes(self.out.to_bytes()) as decoded:
+        self.assertEqual(decoded.carSCustom.sccStoppedExcessKph, 20)
+      clock.return_value += 110_000_000
+      self.state._send_debug(self.out, SimpleNamespace(vl={}))
+      self.assertEqual(self.out.carSCustom.sccStoppedExcessKph, 0)
+
+  def test_scc_50_max_30_waits_for_both_standstill_signals_to_clear(self):
+    for failed in (False, True):
+      with self.subTest(failed=failed):
+        case = TestDriverMaximum()
+        case.setUp()
+        case.state.scc_button_failed = failed
+
+        def stop_and_go(frame, case=case):
+          case.state.speed_plan_valid = frame >= 100
+          case.state.lead_distance = 8 if frame < 110 else 15
+          case.out.cruiseState.standstill = frame < 160
+          case.out.standstill = frame < 180
+          case.out.vEgo = case.out.vEgoCluster = 0. if frame < 180 else 6 / 3.6
+          if frame < 180:
+            self.assertIsNone(case.state.pending_speed_press)
+            self.assertIsNone(case.state.pending_res)
+
+        requests = case.run_speed_buttons(50, 600, stop_and_go, maximum=30, scc_delay=8)
+        self.assertEqual([btn for _, btn in requests], [Buttons.SET_DECEL] * 20)
+        self.assertTrue(180 <= requests[0][0] <= 182)
+        self.assertEqual(case.state.VSetDis, 30)
+        self.assertEqual(case.state.driver_max_speed_kph, 30)
+        self.assertIsNone(case.state.pending_speed_press)
+        self.assertEqual(case.state.scc_button_failed, failed)
+
+  def test_stopped_above_max_does_not_arm_resume_as_lead_moves(self):
+    self.state._driver_max_kph = 30
+    self.signals["SCC11"]["VSetDis"] = 50
+    self.out.standstill = self.out.cruiseState.standstill = True
+    self.state.speed_plan_valid = self.state.plan_accel_allowed = True
+    self.state.speed_plan_kph = 60
+    ctrl = CruiseButtonCtrl(self.cp)
+    for frame in range(20):
+      self.tick()
+      self.state.lead_distance = 8 + frame
+      self.assertIsNone(ctrl.update(None, self.cs, frame))
+      self.assertNotEqual(ctrl.state_name(), "RESUME")
+    self.signals["SCC11"]["VSetDis"] = 30
+    self.out.standstill = self.out.cruiseState.standstill = False
+    self.tick()
+    for frame in range(20, 40):
+      self.assertIsNone(ctrl.update(None, self.cs, frame))
+
+  def test_failed_button_reports_retries_while_still_above_max(self):
+    self.state.scc_button_failed = True
+    requests = self.run_speed_buttons(50, 300, maximum=30)
+    self.assertGreaterEqual(len(requests), 5)
+    self.assertTrue(all(btn == Buttons.SET_DECEL for _, btn in requests))
+    self.assertTrue(all(50 <= b[0] - a[0] <= 55 for a, b in pairwise(requests)))
+    with patch("time.monotonic_ns", return_value=self.state.scc_vset_ns):
+      self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    data = self.out.carSCustom
+    self.assertTrue(data.sccAboveMax and data.sccButtonFailed and data.buttonTargetValid)
+    self.assertEqual(data.buttonTargetKph, 30)
+
+  def test_failed_button_retries_only_above_max_and_preserves_set_deadline(self):
+    def feedback(frame):
+      if frame == 9:
+        self.signals["SCC11"]["VSetDis"] = 55  # Wrong direction while still below MAX.
+      if frame == 15:
+        self.state._driver_max_kph = 54
+      if frame == 140:
+        self.signals["SCC11"]["VSetDis"] = 54
+      if frame == 170:
+        self.signals["SCC11"]["VSetDis"] = 51
+        self.state.speed_plan_kph = 60
+    requests = self.run_speed_buttons(54, 500, feedback)
+    self.assertEqual([btn for _, btn in requests], [Buttons.SET_DECEL] * 3)
+    self.assertTrue(all(50 <= b[0] - a[0] <= 55 for a, b in pairwise(requests)))
+    self.assertTrue(self.state.scc_button_failed)
+
+  def test_lost_set_and_late_res_crossing_max(self):
+    def feedback(frame):
+      self.state.speed_plan_kph = 90 if 280 <= frame < 330 else 110
+      # The SET at 3.08 s is lost. Four RES responses arrive four seconds late.
+      if frame in (401, 455, 509, 653):
+        self.signals["SCC11"]["VSetDis"] += 1
+      if frame == 663:
+        self.signals["SCC11"]["VSetDis"] = 100
+    requests = self.run_speed_buttons(97, 1000, feedback, maximum=100)
+    self.assertEqual([btn for _, btn in requests], [Buttons.RES_ACCEL] * 4 + [Buttons.SET_DECEL] * 2)
+    self.assertTrue(654 <= requests[-1][0] < 664)
+    self.assertEqual(self.state.VSetDis, 100)
+
   def test_late_increase_above_max_keeps_correcting(self):
     def feedback(frame):
       if frame == 9:
