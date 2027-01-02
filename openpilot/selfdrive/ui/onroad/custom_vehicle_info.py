@@ -12,7 +12,18 @@ class CustomVehicleInfo(Widget):
   def _render(self, rect):
     lines = []
     if ui_state.received_since_started("carState") and ui_state.sm.all_checks(["carState"]):
-      lines = vehicle_info_lines(ui_state.sm["carState"], ui_state.custom_settings, tr)
+      state = ui_state.sm["carState"]
+      if rect.height <= 340:
+        # The full diagnostics panel starts below the compact camera viewport.
+        data = state.carSCustom
+        if ui_state.custom_settings["ShowDebugMessage"] and data.buttonTargetValid and data.speedComparison.valid:
+          x, y = rect.x + rect.width - 124, rect.y + rect.height - 78
+          rl.draw_rectangle_rounded(rl.Rectangle(x, y, 116, 56), 0.15, 10, rl.Color(0, 0, 0, 170))
+          for i, (label, value) in enumerate((("BTN", data.buttonTargetKph), ("SIM", data.speedComparison.shadowKph))):
+            gui_label(rl.Rectangle(x + 8, y + 4 + i * 24, 100, 24), f"{label} {value:.1f}", 17,
+                      color=rl.WHITE, font_weight=FontWeight.MEDIUM)
+        return
+      lines = vehicle_info_lines(state, ui_state.custom_settings, tr)
     if ui_state.custom_settings["ShowSystemInfo"] and ui_state.received_since_started("deviceState") and ui_state.sm.all_checks(["deviceState"]):
       device = ui_state.sm["deviceState"]
       cpu = list(device.cpuUsagePercent)

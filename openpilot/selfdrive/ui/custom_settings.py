@@ -143,4 +143,9 @@ def vehicle_info_lines(car_state, settings, translate=lambda text: text):
     lines.append(translate("Brake input") + " " + (f"{data.breakPos:.0f}" if math.isfinite(data.breakPos) else "--"))
   if settings["ShowDebugMessage"]:
     lines.extend(text for text in (data.alertTextMsg1, data.alertTextMsg2, data.alertTextMsg3) if text)
+    sample = data.speedComparison
+    if sample.valid and data.buttonTargetValid:
+      lines.append(f"BTN {data.buttonTargetKph:.1f}   SIM {sample.shadowKph:.1f} km/h")
+      lines.append(f"SCC {sample.sccKph:.0f}   MPC {sample.mpcKph:.1f} km/h")
+      lines.append(f"aT {sample.aTarget:+.2f}   aE {car_state.aEgo:+.2f} m/s²")
   return lines

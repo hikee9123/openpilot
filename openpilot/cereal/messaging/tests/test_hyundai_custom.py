@@ -192,6 +192,84 @@ class TestDriverMaximum(unittest.TestCase):
     with structs.CarState.from_bytes(self.out.to_bytes()) as decoded:
       self.assertEqual(decoded.carSCustom.driverMaxSpeedKph, 100)
 
+  def comparison_sample(self, accel, scc=90, target=100, *, stop=False, following=True, expired=False, plan_kph=None):
+    self.state.VSetDis = scc
+    self.state.speed_plan_valid = True
+    self.state.speed_plan_kph = target if plan_kph is None else plan_kph
+    self.state.button_target_kph = target
+    self.state.button_target_time_ns = time.monotonic_ns() - (300_000_000 if expired else 0)
+    self.state.button_target_following = following
+    self.state.gapSet = 2 if following else 3
+    plan = log.LongitudinalPlan.new_message(aTarget=accel, speeds=[110 / 3.6], shouldStop=stop,
+                                           longitudinalPlanSource="e2e", modelMonoTime=12345)
+    self.state.sm.__getitem__.return_value = plan
+    self.out.vEgo = 25.
+    self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    return self.out.carSCustom
+
+  def test_shadow_projection_is_logged_with_the_unmodified_live_target(self):
+    self.comparison_sample(-1.)
+    with structs.CarState.from_bytes(self.out.to_bytes()) as decoded:
+      data = decoded.carSCustom
+      self.assertTrue(data.buttonTargetValid)
+      self.assertEqual(data.buttonTargetKph, 100)
+      sample = data.speedComparison
+      self.assertTrue(sample.valid)
+      self.assertAlmostEqual(sample.shadowKph, 86.4, places=4)
+      self.assertEqual(sample.sccKph, 90)
+      self.assertAlmostEqual(sample.mpcKph, 110, places=4)
+      self.assertEqual(sample.aTarget, -1)
+      self.assertEqual(sample.modelMonoTime, 12345)
+
+  def test_shadow_preserves_direction_and_existing_speed_caps(self):
+    for accel, scc, target, expected in ((0.5, 90, 100, 91.8), (0.5, 100, 100, 100), (-1., 82, 100, 82),
+                                         (0., 95, 100, 95), (0.01, 80, 100, 80), (-1., 90, 78, 78),
+                                         (1., 90, 88, 88), (2., 90, 95, 95)):
+      with self.subTest(accel=accel, scc=scc, target=target):
+        data = self.comparison_sample(accel, scc, target)
+        self.assertAlmostEqual(data.speedComparison.shadowKph, expected, places=4)
+        self.assertEqual(data.buttonTargetKph, target)
+        self.assertEqual(self.state.driver_max_speed_kph, 100)
+
+  def test_shadow_invalidates_instead_of_retaining_the_previous_value(self):
+    for args in ({"stop": True}, {"following": False}, {"expired": True}, {"accel": float("nan")}, {"plan_kph": 78}):
+      self.assertTrue(self.comparison_sample(-1.).speedComparison.valid)
+      sample = self.comparison_sample(**{"accel": -1., **args}).speedComparison
+      self.assertFalse(sample.valid)
+      self.assertEqual(sample.shadowKph, 0)
+    self.out.gasPressed = True
+    self.assertFalse(self.comparison_sample(-1.).speedComparison.valid)
+    self.out.gasPressed = False
+    self.out.cruiseState.standstill = True
+    self.assertFalse(self.comparison_sample(-1.).speedComparison.valid)
+
+  def test_shadow_limits_and_plan_change_leave_live_target_intact(self):
+    self.assertAlmostEqual(self.comparison_sample(1., scc=100, plan_kph=110).speedComparison.shadowKph, 100)
+    self.assertEqual(self.comparison_sample(-1., plan_kph=20, target=30).speedComparison.shadowKph, 30)
+    data = self.comparison_sample(1., target=78, plan_kph=110)
+    self.assertFalse(data.speedComparison.valid)
+    self.assertTrue(data.buttonTargetValid)
+    self.assertEqual(data.buttonTargetKph, 78)
+
+  def test_shadow_deceleration_does_not_generate_a_set_request(self):
+    ctrl = CruiseButtonCtrl(self.cp)
+    self.state.plan_accel_allowed = False
+    self.state.speed_plan_valid, self.state.speed_plan_kph = True, 110
+    self.state.VSetDis = 90
+    for frame in range(20):
+      self.assertIsNone(ctrl.update(None, self.cs, frame))
+      if ctrl.display_target_kph is not None:
+        self.state.button_target_kph = ctrl.display_target_kph
+        self.state.button_target_following = True
+        self.state.button_target_time_ns = time.monotonic_ns()
+        self.state.sm.__getitem__.return_value = log.LongitudinalPlan.new_message(aTarget=-1., speeds=[110 / 3.6])
+        self.out.vEgo = 25.
+        self.state._send_debug(self.out, SimpleNamespace(vl={}))
+    self.assertEqual(self.out.carSCustom.buttonTargetKph, 100)
+    self.assertAlmostEqual(self.out.carSCustom.speedComparison.shadowKph, 86.4, places=4)
+    self.assertEqual(self.state.speed_plan_kph, 110)
+    self.assertEqual(self.state.VSetDis, 90)
+
 
 class TestHyundaiCustomCompatibility(unittest.TestCase):
   def test_custom_buttons_require_enabled_controls(self):

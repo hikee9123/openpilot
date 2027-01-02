@@ -27,6 +27,8 @@ class CarStateCustom:
   RESUME_LONGPRESS_FRAMES = 55      # 버튼 길게 누름 임계
   SIGNAL_TIMEOUT_NS = 300_000_000
   TARGET_MIN_KPH = 30               # SCC 세트 최소 속도
+  SHADOW_HORIZON_S = 1.0
+  SHADOW_ACCEL_DEADBAND = 0.05      # m/s², comparison only
 
   # ===== 튜닝 상수 =====
   LANE_PROB_TH      = 0.50          # 차선 인식 확률 임계값
@@ -539,6 +541,36 @@ class CarStateCustom:
   # ----------------------------
   # Debug / telemetry
   # ----------------------------
+  def _write_speed_comparison(self, data, ret):
+    """One-second projection for logs and the debug panel. Never update controller state."""
+    plan = self.sm['longitudinalPlan']
+    accel = plan.aTarget
+    if (plan.shouldStop or ret.standstill or ret.cruiseState.standstill or not math.isfinite(accel) or
+        not math.isfinite(ret.vEgo) or ret.vEgo <= 0 or not self.TARGET_MIN_KPH <= self.VSetDis <= 210):
+      return
+
+    # Button feedback comes from the preceding control cycle. Skip transitions
+    # until the reported target agrees with the current curve-adjusted plan.
+    ceiling = min(data.driverMaxSpeedKph, max(self.TARGET_MIN_KPH, round(self.speed_plan_kph, 1)))
+    if not math.isclose(ceiling, data.buttonTargetKph, abs_tol=0.001):
+      return
+
+    projected = (ret.vEgo + accel * self.SHADOW_HORIZON_S) * CV.MS_TO_KPH
+    if accel > self.SHADOW_ACCEL_DEADBAND:
+      candidate = max(self.VSetDis, projected)
+    elif accel < -self.SHADOW_ACCEL_DEADBAND:
+      candidate = min(self.VSetDis, projected)
+    else:
+      candidate = self.VSetDis
+
+    sample = data.init("speedComparison")
+    sample.shadowKph = float(max(self.TARGET_MIN_KPH, round(min(ceiling, candidate), 1)))
+    sample.sccKph = float(self.VSetDis)
+    sample.mpcKph = float(plan.speeds[-1] * CV.MS_TO_KPH)
+    sample.aTarget = float(accel)
+    sample.modelMonoTime = plan.modelMonoTime
+    sample.valid = True
+
   def _send_debug(self, ret, cp):
 
     carSCustom = car.CarState.CarSCustom.new_message()
@@ -560,6 +592,8 @@ class CarStateCustom:
                     self._current_cruise_button() == Buttons.NONE and not self.clu_Main)
     carSCustom.buttonTargetValid = valid_target
     carSCustom.buttonTargetKph = float(target) if valid_target else 0.0
+    if valid_target and following:
+      self._write_speed_comparison(carSCustom, ret)
     carSCustom.electGearStep = self._vl(cp, "ELECT_GEAR", "Elect_Gear_Step", 0)
 
     # 단위가 확인되기 전에는 원시값으로 전달하며 0은 표시 불가를 뜻한다.

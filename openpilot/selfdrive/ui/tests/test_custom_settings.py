@@ -105,6 +105,21 @@ class TestCustomSettings(unittest.TestCase):
     settings = parse_custom_settings('{"ShowSpeedCandidate":1}')
     self.assertEqual(vehicle_info_lines(state, settings), [])
 
+  def test_speed_comparison_is_debug_only(self):
+    sample = SimpleNamespace(valid=True, shadowKph=86.4, sccKph=90, aTarget=-1., mpcKph=110)
+    data = SimpleNamespace(supportedCars=["IG"], speedComparison=sample, buttonTargetValid=True, buttonTargetKph=100,
+                           alertTextMsg1="diagnostic", alertTextMsg2="", alertTextMsg3="")
+    state = SimpleNamespace(carSCustom=data, aEgo=-0.4)
+    settings = parse_custom_settings(None)
+    self.assertEqual(vehicle_info_lines(state, settings), [])
+    settings["ShowDebugMessage"] = 1
+    lines = vehicle_info_lines(state, settings)
+    self.assertEqual(lines[0], "diagnostic")  # keep existing rows still when comparison is unavailable
+    self.assertIn("BTN 100.0", lines[1])
+    self.assertIn("SIM 86.4", lines[1])
+    sample.valid = False
+    self.assertEqual(vehicle_info_lines(state, settings), ["diagnostic"])
+
 
 if __name__ == "__main__":
   unittest.main()
