@@ -2,7 +2,7 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from openpilot.selfdrive.ui.custom_params import (VehicleInfo, button_target_speed, custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
+from openpilot.selfdrive.ui.custom_params import (VehicleInfo, custom_setting_editable, hud_max_speed, migrate_lane_change_delay, parse_custom_settings,
                                                    update_custom_setting, vehicle_info)
 
 
@@ -20,21 +20,18 @@ class FakeParams:
 
 
 class TestCustomSettings(unittest.TestCase):
-  def test_button_target_requires_live_enabled_valid_data(self):
+  def test_hud_max_is_independent_of_the_button_target(self):
     data = SimpleNamespace(supportedCars=['IG'], buttonTargetValid=True, buttonTargetKph=75.4)
-    state = SimpleNamespace(carSCustom=data)
-    self.assertEqual(button_target_speed(state, True, True), 75.4)
-    self.assertIsNone(button_target_speed(state, False, True))
-    self.assertIsNone(button_target_speed(state, True, False))
-    for value in (0, 29, 211, float('nan'), float('inf')):
-      data.buttonTargetKph = value
-      self.assertIsNone(button_target_speed(state, True, True))
-    data.buttonTargetKph = 75
+    state = SimpleNamespace(carSCustom=data, vCruiseCluster=100, cruiseState=SimpleNamespace(available=True))
+    self.assertEqual(hud_max_speed(state, True), 100)
     data.buttonTargetValid = False
-    self.assertIsNone(button_target_speed(state, True, True))
-    data.buttonTargetValid = True
+    self.assertEqual(hud_max_speed(state, True), 100)
+    self.assertEqual(hud_max_speed(state, False), 255)
+    state.cruiseState.available = False
+    self.assertEqual(hud_max_speed(state, True), 255)
     data.supportedCars = []
-    self.assertIsNone(button_target_speed(state, True, True))
+    state.vCruiseCluster = -1
+    self.assertEqual(hud_max_speed(state, True), -1)
 
   def test_settings_locked_while_onroad_and_gap_locked_when_off(self):
     settings = parse_custom_settings(None)

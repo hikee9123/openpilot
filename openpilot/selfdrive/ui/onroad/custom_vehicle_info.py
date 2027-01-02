@@ -1,6 +1,6 @@
 import raylib_nb as rl
 
-from openpilot.selfdrive.ui.custom_params import VehicleInfo, button_target_speed, vehicle_info
+from openpilot.selfdrive.ui.custom_params import VehicleInfo, vehicle_info
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -28,11 +28,6 @@ class CustomVehicleInfo(Widget):
     elif ui_state.received_since_started("carState") and sm.all_checks(["carState"]):
       car_state = sm["carState"]
       info = vehicle_info(car_state, settings)
-      # Keep the original MAX display intact. Only report a fresh button target.
-      target = button_target_speed(car_state, sm.all_checks(["selfdriveState"]), ui_state.engaged)
-      if settings["ParamCruiseMode"] and target is not None:
-        speed = f"{target:.0f} km/h" if ui_state.is_metric else f"{target / 1.609344:.0f} mph"
-        details.append((tr("Target"), speed))
     if info.brake is not None:
       details.append((tr("Brake"), info.brake))
     if settings["ShowSystemInfo"] and (self._preview or ui_state.received_since_started("deviceState")) and sm.all_checks(["deviceState"]):
@@ -50,8 +45,8 @@ class CustomVehicleInfo(Widget):
       row, tires, detail, pad = 20, 42, 15, 4
     elif compact:
       # Leave the right edge free for the moving confidence dot.
-      # Keep the card anchored even when the target expires or device data drops out.
-      wide = settings["ParamCruiseMode"] or settings["ShowVehicleDiagnostics"] or settings["ShowSystemInfo"]
+      # Keep the card anchored even when device data drops out.
+      wide = settings["ShowVehicleDiagnostics"] or settings["ShowSystemInfo"]
       width, margin, top = 164 if wide else 132, 48, 12
       row, tires, detail, pad = 27, 60, 20, 6
     else:

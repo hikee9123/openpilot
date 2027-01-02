@@ -3,17 +3,182 @@ import unittest
 import time
 from collections import deque
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 from opendbc.car import structs
 from opendbc.custom import loger as trace1
 from opendbc.car.hyundai.custom.carstate import CarStateCustom
 from opendbc.car.hyundai.custom.carcontroller import CarControllerCustom
-from opendbc.car.hyundai.custom.cruisebuttonctrl import CruiseButtonCtrl
+from opendbc.car.hyundai.custom.cruisebuttonctrl import CruiseButtonCtrl, can_resume
 from opendbc.car.hyundai.values import Buttons
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
+from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.ui.custom_params import VehicleInfo, debug_lines, parse_custom_settings, populate_custom_message, vehicle_info
+
+
+class TestDriverMaximum(unittest.TestCase):
+  def setUp(self):
+    self.cp = SimpleNamespace(openpilotLongitudinalControl=False, pcmCruise=True, flags=0, carFingerprint='IG')
+    self.out = structs.CarState.new_message(canValid=True, gearShifter="drive")
+    self.out.cruiseState.available = True
+    self.cs = SimpleNamespace(cruise_buttons=deque([Buttons.NONE]), out=self.out, is_metric=True)
+    with patch("openpilot.cereal.messaging.SubMaster"):
+      self.state = self.cs.customCS = CarStateCustom(self.cp, self.cs)
+    self.state.cruise_set_mode = 1
+    self.state.cruise_settings_valid = True
+    self.state.cruiseGap = 2
+    self.state.controlsAllowed = self.state.speed_plan_valid = True
+    self.state.speed_plan_kph = 80.
+    self.signals = {"SCC11": {"VSetDis": 100, "MainMode_ACC": 1, "TauGapSet": 2}, "SCC12": {"ACCMode": 1},
+                    "CLU11": {"CF_Clu_CruiseSwState": 0, "CF_Clu_CruiseSwMain": 0, "CF_Clu_Vanz": 65}}
+    self.helper = VCruiseHelper(self.cp)
+    self.ctrl = CruiseButtonCtrl(self.cp)
+    self.tick()
+
+  def tick(self, button=Buttons.NONE, *, gas=False, stale=False):
+    self.cs.cruise_buttons.append(button)
+    self.out.gasPressed = gas
+    self.signals["CLU11"]["CF_Clu_CruiseSwState"] = button
+    now = time.monotonic_ns()
+    parser = SimpleNamespace(vl=self.signals, ts_nanos={k: dict.fromkeys(v, now) for k, v in self.signals.items()})
+    if stale:
+      parser.ts_nanos["SCC11"]["VSetDis"] -= 500_000_000
+    self.state._update_vehicle_general_states(self.out, parser, parser)
+    self.state._update_longitudinal_mode_and_speed(self.out, parser, parser)
+    self.out.cruiseState.speedCluster = self.out.cruiseState.speed
+    self.helper.update_v_cruise(self.out, True, True)
+    self.out.vCruiseCluster = self.helper.v_cruise_cluster_kph
+    return round(self.out.vCruiseCluster)
+
+  def test_max_survives_scc_feedback_gap_and_pedal_release(self):
+    self.signals["SCC11"].update(VSetDis=75, TauGapSet=3)
+    self.assertEqual(self.tick(), 100)
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 115
+    self.tick(gas=True)
+    self.assertEqual(self.tick(), 100)
+    self.tick(Buttons.RES_ACCEL)
+    self.assertEqual(self.tick(), 101)
+    self.tick(Buttons.SET_DECEL)
+    self.assertEqual(self.tick(), 100)
+
+  def test_hold_steps_max_without_adopting_the_lower_scc_speed(self):
+    self.signals["SCC11"]["VSetDis"] = 65
+    for _ in range(55):
+      self.tick(Buttons.SET_DECEL)
+    self.assertEqual(self.tick(), 90)
+    for _ in range(55):
+      self.tick(Buttons.RES_ACCEL)
+    self.assertEqual(self.tick(), 100)
+
+  def test_stopped_set_does_not_adopt_zero_and_reengagement_uses_new_scc(self):
+    self.out.standstill = True
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 0
+    self.tick(Buttons.SET_DECEL)
+    self.assertEqual(self.tick(), 100)
+    self.signals["SCC12"]["ACCMode"] = 0
+    self.assertEqual(self.tick(), 255)
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.signals["SCC11"]["VSetDis"] = 50
+    self.assertEqual(self.tick(Buttons.RES_ACCEL), 50)
+    self.assertEqual(self.tick(), 50)
+
+  def test_stale_sample_cannot_replace_max_or_complete_a_press(self):
+    self.tick(Buttons.RES_ACCEL)
+    self.signals["SCC11"]["VSetDis"] = 65
+    self.assertEqual(self.tick(stale=True), 255)
+    self.assertEqual(self.tick(), 100)
+
+  def test_cancel_and_activation_wait_for_fresh_scc_speed(self):
+    self.assertEqual(self.tick(Buttons.CANCEL), 255)
+    self.assertEqual(self.tick(), 255)
+    self.signals["SCC12"]["ACCMode"] = 0
+    self.tick()
+    self.signals["SCC12"]["ACCMode"] = 1
+    self.signals["SCC11"]["VSetDis"] = 0
+    self.assertEqual(self.tick(), 255)
+    self.signals["SCC11"]["VSetDis"] = 65
+    self.assertEqual(self.tick(), 65)
+
+  def test_manual_set_with_gas_sets_max_once(self):
+    # CS.out can still refer to the previous cycle when the current pedal sample arrives.
+    self.cs.out = SimpleNamespace(gasPressed=False)
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 70
+    self.assertEqual(self.tick(Buttons.SET_DECEL, gas=True), 70)
+    self.signals["CLU11"]["CF_Clu_Vanz"] = 85
+    self.assertEqual(self.tick(Buttons.SET_DECEL, gas=True), 70)
+    self.assertEqual(self.tick(), 70)
+
+  def test_max_preserves_native_units_when_not_using_custom_speed_control(self):
+    for metric, mode in ((True, 0), (False, 1)):
+      self.cs.is_metric = metric
+      self.state.cruise_set_mode = mode
+      self.out.cruiseState.speed = 25.
+      self.assertEqual(self.tick(), 90)
+
+  def test_settings_timeout_keeps_max_and_blocks_resume(self):
+    self.signals["SCC11"]["VSetDis"] = 70
+    self.out.cruiseState.speed = 70 / 3.6
+    self.out.cruiseState.standstill = True
+    self.state.cruise_settings_valid = False
+    self.state.cruise_set_mode = 0
+    self.assertEqual(self.tick(), 100)
+    self.assertFalse(can_resume(self.cs))
+    self.state.cruise_settings_valid = True
+    self.state.cruise_set_mode = 1
+    self.assertEqual(self.tick(), 100)
+
+  def test_res_stops_if_vehicle_reaches_max_before_scc_setting(self):
+    self.signals["SCC11"]["VSetDis"] = 90
+    self.tick()
+    self.state.speed_plan_kph = 110
+    self.assertIn(Buttons.RES_ACCEL, [self.ctrl.update(None, self.cs, i) for i in range(3)])
+    self.out.vEgo = 100 / 3.6
+    self.assertNotIn(Buttons.RES_ACCEL, [self.ctrl.update(None, self.cs, i) for i in range(3, 25)])
+
+  def test_resume_needs_a_lower_scc_setting_and_is_limited_to_once_per_stop(self):
+    self.out.cruiseState.standstill = True
+    for speed in (100, 101):
+      self.signals["SCC11"]["VSetDis"] = speed
+      self.tick()
+      self.assertFalse(can_resume(self.cs))
+    self.signals["SCC11"]["VSetDis"] = 90
+    self.tick()
+    self.assertEqual(self.ctrl._case_resume(self.cs), Buttons.RES_ACCEL)
+    self.assertIsNone(self.ctrl._case_resume(self.cs))
+    self.out.cruiseState.standstill = False
+    self.tick()
+    self.assertFalse(self.state.standstill_resume_sent)
+
+  def test_driver_max_bounds(self):
+    for button, limit in ((Buttons.RES_ACCEL, 145), (Buttons.SET_DECEL, 30)):
+      for _ in range(130):
+        self.tick(button)
+        speed = self.tick()
+      self.assertEqual(speed, limit)
+
+  def test_mpc_cannot_raise_target_above_max(self):
+    self.state.speed_plan_kph = 110
+    self.assertTrue(all(self.ctrl.update(None, self.cs, i) is None for i in range(20)))
+    self.assertEqual(self.ctrl.display_target_kph, 100)
+    self.state.speed_plan_kph = 80
+    self.assertIn(Buttons.SET_DECEL, [self.ctrl.update(None, self.cs, i) for i in range(2)])
+    self.assertEqual(self.tick(), 100)
+
+  def test_in_flight_res_stops_on_target_reversal_or_scc_overshoot(self):
+    self.signals["SCC11"]["VSetDis"] = 90
+    self.tick()
+    self.state.speed_plan_kph = 110
+    requests = [self.ctrl.update(None, self.cs, i) for i in range(3)]
+    self.assertIn(Buttons.RES_ACCEL, requests)
+    self.state.speed_plan_kph = 80
+    self.assertNotEqual(self.ctrl.update(None, self.cs, 3), Buttons.RES_ACCEL)
+    self.signals["SCC11"]["VSetDis"] = 101
+    self.tick()
+    self.state.speed_plan_kph = 110
+    requests = [self.ctrl.update(None, self.cs, i) for i in range(4, 25)]
+    self.assertNotIn(Buttons.RES_ACCEL, requests)
+    self.assertIn(Buttons.SET_DECEL, requests)
 
 
 class TestHyundaiCustomCompatibility(unittest.TestCase):
@@ -41,15 +206,14 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     controller.initialized = True
     custom = SimpleNamespace(cruise_set_mode=1, acc_active=True, cruiseGap=2, gapSet=2,
                              speed_plan_valid=True, speed_plan_kph=75.4, VSetDis=90,
-                             cruise_set_speed_kph=90)
-    out = SimpleNamespace(brakePressed=False, gasPressed=False, cruiseState=SimpleNamespace(standstill=False))
+                             driver_max_speed_kph=90, controlsAllowed=True, clu_Main=False)
+    out = SimpleNamespace(brakePressed=False, gasPressed=False, standstill=False, cruiseState=SimpleNamespace(standstill=False))
     state = SimpleNamespace(customCS=custom, cruise_buttons=deque([Buttons.NONE]), out=out)
     controller.update(None, state, 0)
     self.assertEqual(controller.display_target_kph, 75.4)
     custom.speed_plan_kph = 70
     controller.update(None, state, 1)
-    # The in-flight button state still compares against the previous target.
-    self.assertEqual(controller.display_target_kph, 75.4)
+    self.assertEqual(controller.display_target_kph, 70)
     custom.gapSet = 3
     controller.update(None, state, 2)
     self.assertIsNone(controller.display_target_kph)
@@ -116,11 +280,13 @@ class TestHyundaiCustomCompatibility(unittest.TestCase):
     state._update_from_submaster()
     self.assertEqual((state.cruise_set_mode, state.cruiseGap, state.autoEngage, state.autoLaneChange), (2, 3, 50, 50))
     self.assertTrue(state.gas_set_5)
+    self.assertTrue(state.cruise_settings_valid)
     sm.updated["uICustom"] = False
     sm.recv_time["uICustom"] -= 4.0
     state._update_from_submaster()
     self.assertEqual((state.cruise_set_mode, state.autoEngage, state.autoLaneChange), (0, 30, 0))
     self.assertFalse(state.gas_set_5)
+    self.assertFalse(state.cruise_settings_valid)
 
   def test_main_delay_follows_vehicle_timer(self):
     state = object.__new__(CarStateCustom)

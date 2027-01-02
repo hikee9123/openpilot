@@ -8,7 +8,8 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
 from opendbc.car.interfaces import CarControllerBase
 
-from opendbc.car.hyundai.custom.carcontroller import CarControllerCustom   #custom
+from opendbc.car.hyundai.custom.carcontroller import CarControllerCustom
+from opendbc.car.hyundai.custom.cruisebuttonctrl import can_resume
 
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
@@ -143,21 +144,31 @@ class CarController(CarControllerBase):
                                               hud_control.leftLaneVisible, hud_control.rightLaneVisible,
                                               left_lane_warning, right_lane_warning))
 
-    # Only show a target if the custom button controller is active this frame.
+    # The button target is for diagnostics only.
     CS.customCS.button_target_kph = None
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
+      custom = CS.customCS
+      inhibit = (not CC.enabled or CC.cruiseControl.cancel or not CS.out.cruiseState.available or
+                 not CS.out.canValid or not custom.controlsAllowed or CS.out.accFaulted or
+                 CS.out.brakePressed or CS.out.regenBraking)
+      if inhibit or CC.cruiseControl.resume:
+        self.customCC.NC.reset()
+        self.customCC.resume_cnt = 0
       if self.cancel_counter > CANCEL_BUTTON_DELAY_FRAMES:
         can_sends.append(hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.CANCEL, self.CP))
-        self.customCC.NC.reset()  #custom
-      elif CC.cruiseControl.resume:
-        # send resume at a max freq of 10Hz
+      elif not inhibit and CC.cruiseControl.resume:
         if (self.frame - self.last_button_frame) * DT_CTRL > 0.1:
-          # send 25 messages at a time to increases the likelihood of resume being accepted
-          can_sends.extend([hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)] * 25)
-          if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
+          if custom.cruise_set_mode and can_resume(CS):
+            can_sends.append(hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP))
+            custom.standstill_resume_sent = True
             self.last_button_frame = self.frame
-      elif CS.out.cruiseState.available: #custom
+          elif custom.cruise_settings_valid and not custom.cruise_set_mode:
+            # Keep the stock resume sequence when custom speed control is explicitly off.
+            can_sends.extend([hyundaican.create_clu11(self.packer, self.frame, CS.clu11, Buttons.RES_ACCEL, self.CP)] * 25)
+            if (self.frame - self.last_button_frame) * DT_CTRL >= 0.15:
+              self.last_button_frame = self.frame
+      elif not inhibit:
         self.customCC.create_button_messages(self.packer, can_sends, CC, CS, self.frame)
 
     if self.frame % 2 == 0 and self.CP.openpilotLongitudinalControl:

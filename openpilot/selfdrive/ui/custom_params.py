@@ -100,19 +100,14 @@ def populate_custom_message(message, settings):
   ui.autoScreenOff = settings['ParamAutoScreenOff']
 
 
-def button_target_mode(car_state):
-  return bool(car_state.carSCustom.supportedCars)
+SET_SPEED_NA = 255
 
 
-def button_target_speed(car_state, live, enabled):
-  """Return the active button-control target in km/h, or None when unavailable."""
-  if not live or not enabled:
-    return None
-  data = car_state.carSCustom
-  target = data.buttonTargetKph
-  if button_target_mode(car_state) and data.buttonTargetValid and math.isfinite(target) and 30 <= target <= 210:
-    return target
-  return None
+def hud_max_speed(car_state, live):
+  """Show the driver's cluster limit, independently of the temporary button target."""
+  if car_state.carSCustom.supportedCars and (not live or not car_state.cruiseState.available):
+    return SET_SPEED_NA
+  return car_state.vCruiseCluster
 
 
 @dataclass(frozen=True)

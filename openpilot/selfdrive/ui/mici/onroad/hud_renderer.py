@@ -3,6 +3,7 @@ import numpy as np
 import raylib_nb as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
+from openpilot.selfdrive.ui.custom_params import SET_SPEED_NA, hud_max_speed
 from openpilot.selfdrive.ui.mici.onroad import DIMMED_ICON_ALPHA, glow_highlight_texture
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import SHADOW_ALPHA, SHADOW_OFFSET, SHADOW_SIGMA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade, lerp_color
@@ -17,7 +18,6 @@ from openpilot.common.filter_simple import FirstOrderFilter
 
 
 # Constants
-SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
 CRUISE_DISABLED_CHAR = '–'
 
@@ -91,6 +91,7 @@ class HudRenderer(Widget):
     self.is_cruise_set: bool = False
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
+    self.persistent_max = False
     self._set_speed_changed_time: float = 0
     self._personality = ''
     self._show_personality = False
@@ -152,13 +153,15 @@ class HudRenderer(Widget):
     self._personality = personality
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
+      self.persistent_max = False
       self.set_speed = SET_SPEED_NA
       self.speed = 0.0
       return
 
     car_state = sm['carState']
 
-    set_speed = car_state.vCruiseCluster
+    self.persistent_max = bool(car_state.carSCustom.supportedCars)
+    set_speed = hud_max_speed(car_state, sm.all_checks(['carState']))
     engaged = sm['selfdriveState'].enabled
     if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()
@@ -187,7 +190,7 @@ class HudRenderer(Widget):
       return
     self._torque_bar.render(rect)
 
-    if self.is_cruise_set:
+    if self.is_cruise_set or self.persistent_max:
       self._draw_set_speed(rect)
 
     self._draw_model_source(rect)
@@ -244,10 +247,11 @@ class HudRenderer(Widget):
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
-    visible = 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE and self._can_draw_top_icons
-    engaged = 1 - self._status.weight(UIStatus.DISENGAGED)
-    alpha = self._set_speed_alpha_filter.update(visible and not self._show_personality) * engaged
-    personality_alpha = self._personality_alpha_filter.update(visible and self._show_personality)
+    visible = (self.persistent_max or 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE) and self._can_draw_top_icons
+    show_personality = self._show_personality and not self.persistent_max
+    engaged = 1.0 if self.persistent_max else 1 - self._status.weight(UIStatus.DISENGAGED)
+    alpha = self._set_speed_alpha_filter.update(visible and not show_personality) * engaged
+    personality_alpha = self._personality_alpha_filter.update(visible and show_personality)
     if self._preview:
       alpha = 1.0
     self._set_speed_alpha = max(alpha, personality_alpha)

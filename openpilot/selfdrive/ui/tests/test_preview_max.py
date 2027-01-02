@@ -41,13 +41,20 @@ class TestPreviewMax(unittest.TestCase):
     for module, draw in ((tici, self.tici_text), (mici, self.mici_text)):
       with self.subTest(renderer=module.__name__):
         module.ui_state.is_metric = True
-        car = SimpleNamespace(vCruiseCluster=83, vEgoCluster=20)
-        module.ui_state.sm = {"carState": car, "selfdriveState": SimpleNamespace(personality="standard", enabled=True)}
+        car = SimpleNamespace(vCruiseCluster=83, vEgoCluster=20, cruiseState=SimpleNamespace(available=True),
+                              carSCustom=SimpleNamespace(supportedCars=["IG"], buttonTargetValid=True, buttonTargetKph=55))
+        module.ui_state.sm.__getitem__.side_effect = {"carState": car, "selfdriveState": SimpleNamespace(personality="standard", enabled=True)}.__getitem__
+        module.ui_state.sm.all_checks.return_value = True
         hud = module.HudRenderer()
         hud._update_state()
-        with patch.object(module.rl, "get_time", return_value=10.5):
+        with patch.object(module.rl, "get_time", return_value=20.0):
           hud._draw_set_speed(module.rl.Rectangle(0, 0, 464, 240))
         self.assertIn("83", [c.args[1] for c in draw.call_args_list])
+        self.assertNotIn("55", [c.args[1] for c in draw.call_args_list])
+        module.ui_state.sm.all_checks.return_value = False
+        hud._update_state()
+        self.assertFalse(hud.is_cruise_set)
+        module.ui_state.sm.all_checks.return_value = True
         car.vCruiseCluster = 255
         hud._update_state()
         self.assertFalse(hud.is_cruise_set)

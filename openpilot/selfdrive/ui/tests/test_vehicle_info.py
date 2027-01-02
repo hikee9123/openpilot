@@ -68,9 +68,9 @@ class TestVehicleInfo(unittest.TestCase):
         self.assertNotIn("36", texts)
         self.assertGreaterEqual(rect.y, 90)
       else:
-        self.assertIn("75 km/h", texts)
+        self.assertNotIn("75 km/h", texts)
 
-  def test_target_expiry_does_not_move_distance(self):
+  def test_button_target_is_hidden_while_distance_stays_visible(self):
     self.ui.custom_settings["ParamCruiseMode"] = 1
     panel_view = panel.CustomVehicleInfo()
     rect = panel.rl.Rectangle(72, 0, 464, 240)
@@ -80,7 +80,8 @@ class TestVehicleInfo(unittest.TestCase):
       self.labels.reset_mock()
       panel_view._render(rect)
       labels = {c.args[1]: c.args[0] for c in self.labels.call_args_list}
-      self.assertEqual("75 km/h" in labels, enabled)
+      self.assertNotIn("75 km/h", labels)
+      self.assertNotIn("Target", labels)
       positions.append((labels["Lead"].x, labels["Lead"].y))
     self.assertEqual(positions[0], positions[1])
 
