@@ -5,13 +5,16 @@ import signal
 import sys
 import time
 import traceback
+from pathlib import Path
 
 from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.utils import atomic_write
 from openpilot.common.params import Params, ParamKeyFlag
 from openpilot.common.text_window import TextWindow
 from openpilot.common.hardware import HARDWARE
+from openpilot.system.manager.fast_boot import mark_ready
 from openpilot.system.manager.helpers import unblock_stdout, save_bootlog
 from openpilot.system.manager.process import ensure_running
 from openpilot.system.manager.process_config import managed_processes
@@ -31,6 +34,11 @@ def manager_init() -> None:
   params.clear_all(ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
   params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
   params.clear_all(ParamKeyFlag.CLEAR_ON_IGNITION_ON)
+  boot_mode = os.environ.pop("OPENPILOT_BOOT_MODE", "")
+  if boot_mode == "prebuilt":
+    params.put_bool("PrebuiltActive", True, block=True)
+  elif boot_mode == "build":
+    params.remove("RebuildOnNextBoot")
   if build_metadata.release_channel:
     params.clear_all(ParamKeyFlag.DEVELOPMENT_ONLY)
 
@@ -114,7 +122,11 @@ def manager_thread() -> None:
     ignore.append("pandad")
   ignore += [x for x in os.getenv("BLOCK", "").split(",") if len(x) > 0]
 
-  sm = messaging.SubMaster(['deviceState', 'carParams', 'pandaStates'], poll='deviceState')
+  boot_digest = os.environ.pop("OPENPILOT_BOOT_DIGEST", "")
+  services = ['deviceState', 'carParams', 'pandaStates']
+  if boot_digest:
+    services.append('uICustom')
+  sm = messaging.SubMaster(services, poll='deviceState')
   pm = messaging.PubMaster(['managerState'])
 
   params.put_bool("IsOffroad", True, block=True)
@@ -155,6 +167,15 @@ def manager_thread() -> None:
     msg = messaging.new_message('managerState', valid=True)
     msg.managerState.processes = [p.get_process_state_msg() for p in managed_processes.values()]
     pm.send('managerState', msg)
+
+    # UI가 실행되고 기기 및 Panda 상태가 정상 수신된 부팅만 재사용한다.
+    if (boot_digest and sm.updated['uICustom'] and sm.valid['uICustom'] and sm.all_checks(['deviceState', 'pandaStates'])
+        and any(ps.pandaType != log.PandaState.PandaType.unknown for ps in sm['pandaStates'])):
+      try:
+        mark_ready(Path(BASEDIR), boot_digest)
+      except OSError:
+        cloudlog.exception("Failed to save fast boot state")
+      boot_digest = ""
 
     # kick AGNOS power monitoring watchdog
     try:

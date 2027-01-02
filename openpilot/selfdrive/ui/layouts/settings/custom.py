@@ -68,6 +68,53 @@ def _row(title, key, step, formatter, description):
   return CustomSettingItem(title=lambda: tr(title), description=lambda: tr(description), action_item=CustomValue(key, step, formatter))
 
 
+def _offroad():
+  return not ui_state.started and not ui_state.ignition and ui_state.params.get_bool("IsOffroad")
+
+
+class BootSettings(Scroller):
+  def __init__(self):
+    self._active = False
+    self._fast = ToggleAction(enabled=_offroad, callback=self._set_fast)
+    self._rebuild = ToggleAction(enabled=_offroad, callback=self._set_rebuild)
+    super().__init__([
+      CustomSettingItem(title=lambda: tr("Fast boot (Prebuilt)"), action_item=self._fast,
+                        description=lambda: tr("Reuse a successful build. Updates, missing files or a failed boot trigger a rebuild.")),
+      text_item(lambda: tr("Current boot mode"), lambda: tr("Prebuilt") if self._active else tr("Normal build")),
+      CustomSettingItem(title=lambda: tr("Rebuild on next boot"), action_item=self._rebuild,
+                        description=lambda: tr("Run the normal build once, keeping your fast boot preference.")),
+      button_item(lambda: tr("Reboot Device"), lambda: tr("Reboot"), enabled=self._can_reboot, callback=self._confirm_reboot),
+    ], line_separator=True, spacing=0)
+
+  def show_event(self):
+    super().show_event()
+    self._active = ui_state.params.get_bool("PrebuiltActive")
+    self._fast.set_state(ui_state.params.get_bool("UsePrebuilt"))
+    self._rebuild.set_state(ui_state.params.get_bool("RebuildOnNextBoot"))
+
+  def _set_fast(self, enabled):
+    if _offroad():
+      ui_state.params.put_bool("UsePrebuilt", enabled, block=True)
+    self._fast.set_state(ui_state.params.get_bool("UsePrebuilt"))
+
+  def _set_rebuild(self, enabled):
+    if _offroad():
+      ui_state.params.put_bool("RebuildOnNextBoot", enabled, block=True)
+    self._rebuild.set_state(ui_state.params.get_bool("RebuildOnNextBoot"))
+
+  @staticmethod
+  def _can_reboot():
+    return _offroad() and not ui_state.engaged and ui_state.params.get("UpdaterState") == "idle"
+
+  def _confirm_reboot(self):
+    def reboot(result):
+      if result == DialogResult.CONFIRM and self._can_reboot():
+        ui_state.params.put_bool("DoReboot", True, block=True)
+
+    if self._can_reboot():
+      gui_app.push_widget(ConfirmDialog(tr("Are you sure you want to reboot?"), tr("Reboot"), callback=reboot))
+
+
 class DrivingLogs(Scroller):
   def __init__(self):
     self._worker = ThreadPoolExecutor(max_workers=1)
@@ -76,7 +123,7 @@ class DrivingLogs(Scroller):
     self._deleting = False
     self._count = 0
     self._usage = ""
-    self._record = ToggleAction(enabled=self._offroad, callback=self._set_recording)
+    self._record = ToggleAction(enabled=_offroad, callback=self._set_recording)
     super().__init__([
       CustomSettingItem(title=lambda: tr("Record driving logs"), action_item=self._record,
                         description=lambda: tr("Save driving data and video on this device. Diagnostic logs are kept separately.")),
@@ -85,22 +132,18 @@ class DrivingLogs(Scroller):
                   enabled=self._can_delete),
     ], line_separator=True, spacing=0)
 
-  @staticmethod
-  def _offroad():
-    return not ui_state.started and not ui_state.ignition and ui_state.params.get_bool("IsOffroad")
-
   def show_event(self):
     super().show_event()
     self._record.set_state(ui_state.params.get_bool("RecordDrivingLogs"))
     self._refresh = True
 
   def _set_recording(self, enabled):
-    if self._offroad():
+    if _offroad():
       ui_state.params.put_bool("RecordDrivingLogs", enabled, block=True)
     self._record.set_state(ui_state.params.get_bool("RecordDrivingLogs"))
 
   def _can_delete(self):
-    return self._job is None and self._count > 0 and self._offroad()
+    return self._job is None and self._count > 0 and _offroad()
 
   def _confirm_delete(self):
     if self._can_delete():
@@ -120,7 +163,7 @@ class DrivingLogs(Scroller):
 
     def run():
       if delete:
-        delete_driving_logs(root, self._offroad)
+        delete_driving_logs(root, _offroad)
       return log_usage(root)
 
     self._job = self._worker.submit(run)
@@ -153,9 +196,10 @@ class CustomSettingsLayout(Widget):
   def __init__(self):
     super().__init__()
     self._tab = 0
-    self._tabs = [self._child(Button(lambda title=title: tr(title), lambda i=i: self._select_tab(i), font_size=46,
+    tabs = ("Custom Cruise", "Custom Display", "Custom Vehicle", tr_noop("Log management"), tr_noop("System"))
+    self._tabs = [self._child(Button(lambda title=title: tr(title), lambda i=i: self._select_tab(i), font_size=40,
                                     button_style=ButtonStyle.PILL))
-                  for i, title in enumerate(("Custom Cruise", "Custom Display", "Custom Vehicle", tr_noop("Log management")))]
+                  for i, title in enumerate(tabs)]
     groups = [
       [
         _row("Custom cruise control mode", "ParamCruiseMode", 1, lambda v: "OFF" if v == 0 else f"{tr('Custom mode')} {v}",
@@ -190,6 +234,7 @@ class CustomSettingsLayout(Widget):
     ]
     self._scrollers = [self._child(Scroller(items, line_separator=True, spacing=0)) for items in groups]
     self._scrollers.append(self._child(DrivingLogs()))
+    self._scrollers.append(self._child(BootSettings()))
 
   def _select_tab(self, index):
     if index != self._tab:

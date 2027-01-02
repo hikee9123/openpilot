@@ -992,3 +992,27 @@ msgstr "삭제 완료"
 msgid "Log operation failed"
 msgstr "로그 처리 실패"
 
+msgid "System"
+msgstr "시스템"
+
+msgid "Fast boot (Prebuilt)"
+msgstr "빠른 부팅 (Prebuilt)"
+
+msgid "Reuse a successful build. Updates, missing files or a failed boot trigger a rebuild."
+msgstr "정상 부팅한 빌드를 재사용합니다. 업데이트, 파일 누락, 부팅 실패 시 자동으로 다시 빌드합니다."
+
+msgid "Current boot mode"
+msgstr "현재 부팅 방식"
+
+msgid "Prebuilt"
+msgstr "빠른 부팅"
+
+msgid "Normal build"
+msgstr "일반 빌드"
+
+msgid "Rebuild on next boot"
+msgstr "다음 부팅 시 재빌드"
+
+msgid "Run the normal build once, keeping your fast boot preference."
+msgstr "빠른 부팅 설정을 유지하고 다음 부팅에만 일반 빌드를 실행합니다."
+

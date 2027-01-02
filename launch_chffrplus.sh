@@ -90,10 +90,15 @@ function launch {
 
   # start manager
   cd openpilot/system/manager
-  if [ ! -f "$DIR/prebuilt" ]; then
-    ./build.py
+  if [ -f /AGNOS ] && [ ! -f "$DIR/prebuilt" ]; then
+    # 개발 브랜치의 빠른 부팅은 배포용 prebuilt 파일과 별도로 관리한다.
+    python3 fast_boot.py
+  else
+    if [ ! -f "$DIR/prebuilt" ]; then
+      ./build.py || return 1
+    fi
+    ./manager.py
   fi
-  ./manager.py
 
   # if broken, keep on screen error
   while true; do sleep 1; done
