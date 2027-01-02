@@ -82,7 +82,8 @@ class CarController(CarControllerBase):
     lat_active = CC.latActive
     if self.customCC is not None and not self.CP.openpilotLongitudinalControl:
       # 상위 제어기의 해제 명령이 한 주기 늦어도 새 조향 요청을 내보내지 않는다.
-      lat_active = (lat_active and CS.out.canValid and CS.out.cruiseState.available and
+      lat_active = (lat_active and CS.customCS is not None and not CS.customCS.monitor.inhibit_control and
+                    CS.out.canValid and CS.out.cruiseState.available and
                     not CS.out.steerFaultTemporary and not CS.out.steerFaultPermanent)
     self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, lat_active,
                                                                        self.angle_limit_counter, MAX_ANGLE_FRAMES,
@@ -145,14 +146,21 @@ class CarController(CarControllerBase):
     community_scc = self.customCC is not None and not self.CP.openpilotLongitudinalControl
     stock_lkas = community_scc and not CS.out.cruiseState.available
     custom = CS.customCS if community_scc else None
+    monitor = custom.monitor if custom is not None else None
+    releasing = community_scc and (monitor is None or monitor.inhibit_control)
     if community_scc:
       # MAIN ON 첫 송신은 실제 차량 방향 마지막 송신을 기준으로 한다.
       # 이후에는 지연·중복된 송신 확인 메시지가 카운터를 되돌리지 않게 한다.
       if stock_lkas:
         self.lkas11_counter = None
       else:
-        if self.stock_lkas_prev and custom is not None and custom.monitor.returned_counter is not None:
-          self.lkas11_counter = custom.monitor.returned_counter
+        if self.stock_lkas_prev and monitor is not None:
+          self.lkas11_counter = monitor.returned_counter if monitor.returned_counter is not None else monitor.handover_counter
+        elif (monitor is not None and monitor.release_pending and monitor.returned_counter is not None and
+              monitor.rejected_counter == self.lkas11_counter == CS.lkas11_counter == (monitor.returned_counter + 1) % 16):
+          # 직전 송신 거절과 카메라 순번이 일치할 때만 송신 완료 기준으로 복귀한다.
+          # 이전 명령은 재전송하지 않고 조향 요청이 없는 새 프레임을 만든다.
+          self.lkas11_counter = monitor.returned_counter
         if self.lkas11_counter is None:
           self.lkas11_counter = CS.lkas11_counter
         if self.lkas11_counter is not None:
@@ -163,7 +171,9 @@ class CarController(CarControllerBase):
     # IG HEV Community의 MAIN OFF에서는 Panda가 카메라 LKAS11을 그대로 전달한다.
     # 흰색 대기 표시와 소등·경고를 순정에 맡기고 호스트 대체 프레임을 만들지 않는다.
     if not stock_lkas:
-      enabled = CC.enabled and not (community_scc and (CS.out.steerFaultTemporary or CS.out.steerFaultPermanent))
+      if releasing:
+        apply_steer_req, apply_torque, torque_fault = False, 0, False
+      enabled = CC.enabled and not releasing and not (community_scc and (CS.out.steerFaultTemporary or CS.out.steerFaultPermanent))
       sys_warning, sys_state, left_lane_warning, right_lane_warning = process_hud_alert(enabled, self.car_fingerprint, hud_control)
       can_sends.append(hyundaican.create_lkas11(self.packer, counter, self.CP, apply_torque, apply_steer_req,
                                                torque_fault, CS.lkas11, sys_warning, sys_state, enabled,

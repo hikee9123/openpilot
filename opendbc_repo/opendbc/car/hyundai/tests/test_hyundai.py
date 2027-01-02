@@ -121,7 +121,8 @@ class TestHyundaiFingerprint(unittest.TestCase):
     custom = SimpleNamespace(cruise_set_mode=1, driver_max_speed_kph=90, plan_accel_allowed=False, VSetDis=80,
                              clu_Main=False, clu_Vanz=0, controlsAllowed=True, cruise_settings_valid=True, scc_button_failed=False,
                              standstill_resume_sent=False, pending_speed_press=None, pending_res=None, acc_active=True,
-                             monitor=SimpleNamespace(buttons_ready=True, returned_counter=None))
+                             monitor=SimpleNamespace(buttons_ready=True, returned_counter=None, handover_counter=None,
+                                                     inhibit_control=False, release_pending=False))
     car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=custom, cruise_buttons=[0])
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):
@@ -172,7 +173,7 @@ class TestHyundaiFingerprint(unittest.TestCase):
     def enable_cruise(ret, *_args):
       ret.cruiseState.enabled = True
 
-    fake_state = SimpleNamespace(update=Mock(side_effect=enable_cruise))
+    fake_state = SimpleNamespace(update=Mock(side_effect=enable_cruise), monitor=SimpleNamespace(inhibit_control=False))
     define = SimpleNamespace(dv={"ELECT_GEAR": {"Elect_Gear_Shifter": {}}})
     with patch("opendbc.car.hyundai.carstate.CANDefine", return_value=define), \
          patch("opendbc.car.hyundai.custom.carstate.CarStateCustom", return_value=fake_state):
@@ -222,7 +223,8 @@ class TestHyundaiFingerprint(unittest.TestCase):
       controller.frame += 1
 
     # 직전 송신 완료 카운터가 있으면 카메라 입력보다 우선하고, 이후 지연 수신은 무시한다.
-    cs.customCS = SimpleNamespace(monitor=SimpleNamespace(returned_counter=15, buttons_ready=False))
+    cs.customCS = SimpleNamespace(monitor=SimpleNamespace(returned_counter=15, buttons_ready=False, inhibit_control=False,
+                                                         release_pending=False))
     for main, camera, expected in ((False, 13, None), (True, 1, 0), (True, 2, 1)):
       cs.out.cruiseState.available = main
       cs.lkas11_counter = camera
