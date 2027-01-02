@@ -13,6 +13,7 @@ from openpilot.common.git import get_short_branch
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.locationd.calibrationd import MIN_SPEED_FILTER
 from openpilot.common.hardware import HARDWARE
+from openpilot.selfdrive.selfdrived import no_entry_ko
 
 AlertSize = log.SelfdriveState.AlertSize
 AlertStatus = log.SelfdriveState.AlertStatus
@@ -74,7 +75,7 @@ class Events:
   def contains(self, event_type: str) -> bool:
     return any(event_type in EVENTS.get(e, {}) for e in self.events)
 
-  def create_alerts(self, event_types: list[str], callback_args=None):
+  def create_alerts(self, event_types: list[str], callback_args=None, *, korean_no_entry=False, main_retry=False):
     if callback_args is None:
       callback_args = []
 
@@ -86,6 +87,13 @@ class Events:
           alert = EVENTS[e][et]
           if not isinstance(alert, Alert):
             alert = alert(*callback_args)
+
+          if et == ET.NO_ENTRY and korean_no_entry:
+            cp, cs, sm, metric, *_ = callback_args
+            speed = get_display_speed(cp.minEnableSpeed, metric) if e == EventName.belowEngageSpeed else ""
+            reason = no_entry_ko.refusal_reason(e, cs, sm, speed, main_retry)
+            # Never translate shared EVENTS instances in place.
+            alert = NoEntryAlert(reason, no_entry_ko.TITLE, visual_alert=alert.visual_alert, priority=alert.priority)
 
           if DT_CTRL * (self.event_counters[e] + 1) >= alert.creation_delay:
             alert.alert_type = f"{EVENT_NAME[e]}/{et}"
@@ -355,7 +363,7 @@ def modeld_lagging_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 def wrong_gear_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   if CS.gearShifter == car.CarState.GearShifter.park and any(c.safetyModel == car.CarParams.SafetyModel.hyundaiCommunity for c in CP.safetyConfigs):
-    return NoEntryAlert("P단에서는 활성화할 수 없습니다", "openpilot 사용 불가", priority=Priority.MID)
+    return NoEntryAlert(no_entry_ko.PARK, no_entry_ko.TITLE, priority=Priority.MID)
   return NoEntryAlert("Gear not D")
 
 

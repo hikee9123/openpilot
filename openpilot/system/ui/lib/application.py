@@ -693,6 +693,9 @@ class GuiApplication:
       unifont_chars.update(language)
       if code in UNIFONT_LANGUAGES:
         unifont_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
+        if code == "ko":
+          from openpilot.selfdrive.selfdrived.no_entry_ko import ALERT_CHARS
+          unifont_chars.update(ALERT_CHARS)
       elif code not in FONT_FALLBACK_LANGUAGES:
         base_chars.update(TRANSLATIONS_DIR.joinpath(f"app_{code}.po").read_text(encoding="utf-8"))
 

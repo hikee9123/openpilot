@@ -132,6 +132,9 @@ class SelfdriveD:
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
+    self.community_main = any(c.safetyModel == SafetyModel.hyundaiCommunity for c in self.CP.safetyConfigs)
+    self.main_rejected = False
+    self.main_retry_required = False
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # Determine startup event
@@ -521,6 +524,20 @@ class SelfdriveD:
 
     return CS
 
+  def update_engagement(self, CS):
+    # MAIN can rise without pcmEnable when the car interface rejects engagement.
+    # A rejected attempt must not turn into an enable when the fault clears.
+    self.main_rejected = False
+    if self.community_main and not self.enabled:
+      if CS.canValid and self.CS_prev.canValid and CS.cruiseState.available and not self.CS_prev.cruiseState.available:
+        self.main_rejected = self.events.contains(ET.NO_ENTRY)
+        self.main_retry_required = self.main_rejected
+      if self.main_retry_required and not self.events.contains(ET.NO_ENTRY):
+        self.events.add(EventName.resumeBlocked)
+
+    if not self.CP.passive and self.initialized:
+      self.enabled, self.active = self.state_machine.update(self.events)
+
   def update_alerts(self, CS):
     clear_event_types = set()
     if ET.WARNING not in self.state_machine.current_alert_types:
@@ -530,15 +547,11 @@ class SelfdriveD:
 
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
     alert_types = self.state_machine.current_alert_types
-    # MAIN in Park cannot generate pcmEnable. Show the refusal without requesting engagement.
-    if (not self.enabled and self.initialized and not self.CP.passive and CS.canValid and
-        CS.gearShifter == car.CarState.GearShifter.park and EventName.wrongGear in self.events.names and
-        self.CS_prev.canValid and CS.cruiseState.available and not self.CS_prev.cruiseState.available and
-        any(c.safetyModel == car.CarParams.SafetyModel.hyundaiCommunity for c in self.CP.safetyConfigs) and
-        ET.NO_ENTRY not in alert_types):
+    if self.main_rejected and ET.NO_ENTRY not in alert_types:
       alert_types = [*alert_types, ET.NO_ENTRY]
     alerts = self.events.create_alerts(alert_types, [self.CP, CS, self.sm, self.is_metric,
-                                                    self.state_machine.soft_disable_timer, pers])
+                                                    self.state_machine.soft_disable_timer, pers],
+                                       korean_no_entry=self.community_main, main_retry=self.main_retry_required)
     self.AM.add_many(self.sm.frame, alerts)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
@@ -574,8 +587,7 @@ class SelfdriveD:
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
-    if not self.CP.passive and self.initialized:
-      self.enabled, self.active = self.state_machine.update(self.events)
+    self.update_engagement(CS)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)
