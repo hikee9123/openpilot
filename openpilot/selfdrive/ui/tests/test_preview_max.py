@@ -3,7 +3,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from openpilot.selfdrive.ui.mici.onroad import hud_renderer as mici
-from openpilot.selfdrive.ui.onroad import custom_debug_box as debug_box
 from openpilot.selfdrive.ui.onroad import hud_renderer as tici
 
 
@@ -59,31 +58,3 @@ class TestPreviewMax(unittest.TestCase):
         car.vCruiseCluster = 255
         hud._update_state()
         self.assertFalse(hud.is_cruise_set)
-
-  def test_compact_debug_lines_fit_below_max_and_clear_the_torque_bar(self):
-    rect = mici.rl.Rectangle(72, 0, 464, 240)
-    hud = mici.HudRenderer()
-    hud.persistent_max = hud.is_cruise_set = True
-    hud.set_speed = 100
-    mici.ui_state.is_metric = True
-    mici.ui_state.custom_settings = {"ShowDebugMessage": True}
-    hud._draw_set_speed(rect)
-    label = self.mici_text.call_args_list[-1].args
-    self.assertEqual(label[1], "MAX")
-    with patch.object(debug_box, "ui_state") as ui, patch.object(debug_box, "gui_label") as draw, \
-         patch.object(debug_box, "gui_app"), patch.object(debug_box, "measure_text_cached", return_value=SimpleNamespace(x=220)), \
-         patch.object(debug_box.rl, "draw_rectangle_rounded") as box:
-      ui.custom_settings = {"ShowDebugMessage": True}
-      ui.sm["carState"].carSCustom.alertTextMsg6 = "OP:1 SCC:1 CA:1 GAP_MISMATCH"
-      for i in range(1, 6):
-        setattr(ui.sm["carState"].carSCustom, f"alertTextMsg{i}", "data")
-      panel = debug_box.CustomDebugBox()
-      panel._render(rect)
-      area = box.call_args.args[0]
-      self.assertGreaterEqual(area.y, label[2].y + label[3])
-      self.assertLessEqual(area.y + area.height, 208)
-      self.assertEqual(draw.call_count, 12)
-      self.assertLess(draw.call_args.args[2], 13)
-      ui.custom_settings["ShowDebugMessage"] = False
-      panel._render(rect)
-      box.assert_called_once()

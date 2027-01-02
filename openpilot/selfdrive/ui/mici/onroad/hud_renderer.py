@@ -271,7 +271,7 @@ class HudRenderer(Widget):
       set_speed_text = str(round(self.set_speed if ui_state.is_metric else self.set_speed * KM_TO_MILE))
     else:
       set_speed_text = CRUISE_DISABLED_CHAR
-    scale = 0.5 if self._preview or (self.persistent_max and ui_state.custom_settings["ShowDebugMessage"]) else 1.0
+    scale = 0.5 if self._preview else 1.0
     _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 17 * scale, y - 4 * scale), int(FONT_SIZES.set_speed * scale), alpha, rect)
     _draw_text(self._font_semi_bold, tr("MAX"), rl.Vector2(x + 25 * scale, y + (FONT_SIZES.set_speed - 3) * scale),
                int(FONT_SIZES.max_speed * scale), alpha, rect)

@@ -289,8 +289,8 @@ class AugmentedRoadView(CameraView):
     if not preview:
       self._alert_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
-    # The persistent MAX has a compact layout above the six debug rows.
-    if show_custom and (self._hud_renderer.persistent_max or not self._hud_renderer.drawing_top_icons()):
+    # MAX and driving personality temporarily occupy the same corner.
+    if show_custom and not (self._hud_renderer.is_cruise_set and self._hud_renderer.drawing_top_icons()):
       self._debug_box.render(self._content_rect)
 
     if not preview:

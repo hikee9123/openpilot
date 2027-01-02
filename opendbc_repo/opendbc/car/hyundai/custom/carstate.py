@@ -4,7 +4,6 @@ import time
 
 from opendbc.car import structs as car
 from opendbc.custom import loger as trace1
-from opendbc.car.hyundai.custom.scc_debug import SccDebug
 from opendbc.car.hyundai.custom.speed_candidate import SpeedCandidate
 from opendbc.car.hyundai.custom.tpms import tpms_values
 from opendbc.car.common.conversions import Conversions as CV
@@ -42,7 +41,6 @@ class CarStateCustom:
     self.sm = messaging.SubMaster(services, ignore_avg_freq=['uICustom'])
     self.cars = [str(CP.carFingerprint)] if CP.carFingerprint else []
     self.speed_candidate = SpeedCandidate()
-    self.scc_debug = SccDebug() if not CP.openpilotLongitudinalControl and not CP.flags & HyundaiFlags.CANFD else None
     self.speed_candidate_kph = 0
     self.button_target_kph: float | None = None
     self.button_target_time_ns = 0
@@ -516,7 +514,7 @@ class CarStateCustom:
   # ----------------------------
   # Debug / telemetry
   # ----------------------------
-  def _send_debug(self, ret, cp, cp_cruise=None):
+  def _send_debug(self, ret, cp):
 
     carSCustom = ret.carSCustom
     carSCustom.supportedCars = self.cars
@@ -525,8 +523,7 @@ class CarStateCustom:
     carSCustom.gapSet = int(self.gapSet)
     carSCustom.speedCandidateKph = self.speed_candidate_kph
     target = getattr(self, 'button_target_kph', None)
-    now = time.monotonic_ns()
-    age = now - getattr(self, 'button_target_time_ns', 0)
+    age = time.monotonic_ns() - getattr(self, 'button_target_time_ns', 0)
     following = getattr(self, 'cruiseGap', 0) > 0 and self.cruiseGap == self.gapSet
     valid_target = (target is not None and math.isfinite(target) and 30 <= target <= 210 and
                     0 <= age <= 200_000_000 and self.acc_active and self.cruise_set_mode != 0 and
@@ -549,12 +546,7 @@ class CarStateCustom:
     elif self.acc_active and ret.gasPressed:
       carSCustom.touched += 1
 
-    if cp_cruise is not None and self.scc_debug is not None:
-      scc_ns = cp_cruise.ts_nanos.get("SCC11", {}).get("VSetDis", 0)
-      lines = self.scc_debug.publish(self, ret, scc_ns, now)
-      if lines is not None:
-        trace1.write_to(carSCustom, lines)
-    elif self.menu_debug:
+    if self.menu_debug:
       ignition = self._vl(cp, "E_EMS11", "IG_Reactive_Stat", 0)
       limit = self._vl(cp, "E_EMS11", "Cruise_Limit_Target", 0)
       trace1.write_to(carSCustom, (
@@ -587,4 +579,4 @@ class CarStateCustom:
     self._auto_lane_change(ret)
 
     # 디버그 전송
-    self._send_debug(ret, cp, cp_cruise)
+    self._send_debug(ret, cp)

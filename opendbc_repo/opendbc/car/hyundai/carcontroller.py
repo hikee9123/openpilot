@@ -123,8 +123,6 @@ class CarController(CarControllerBase):
 
       can_sends.extend(self.create_can_msgs(apply_steer_req, apply_torque, torque_fault, set_speed_in_units, accel,
                                             stopping, hud_control, actuators, CS, CC))
-      if CS.customCS.scc_debug is not None:
-        CS.customCS.scc_debug.capture(CS, CC, self.customCC.NC, can_sends, now_nanos)
 
     new_actuators = actuators.as_builder()
     new_actuators.torque = apply_torque / self.params.STEER_MAX
