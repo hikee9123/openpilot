@@ -473,7 +473,7 @@ class CarStateCustom:
       self._driver_max_kph = step
 
   def _step_max(self, target, button, gas_pressed=False) -> int | None:
-    # Commit short presses on release. A hold steps by five without a final one-km/h step.
+    # Commit short presses on release. A hold steps to the next multiple without a release step.
     previous = self.prev_cruise_btn
     self.prev_cruise_btn = button
     if button in (Buttons.RES_ACCEL, Buttons.SET_DECEL):
@@ -483,7 +483,8 @@ class CarStateCustom:
           target = int(self.clu_Vanz)
         self._wait_button_release = True
       elif self.cruise_buttons_time % self.RESUME_LONGPRESS_FRAMES == 0:
-        target = (target // 5 + 1) * 5 if button == Buttons.RES_ACCEL else (target - 1) // 5 * 5
+        step = 5 if self.acc_active else 10
+        target = (target // step + 1) * step if button == Buttons.RES_ACCEL else (target - 1) // step * step
       else:
         return None
     else:

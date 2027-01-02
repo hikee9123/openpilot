@@ -56,7 +56,7 @@ class TestDriverMaximum(unittest.TestCase):
 
   def preset_40(self):
     self.enter_standby()
-    for _ in range(110):
+    for _ in range(55):
       self.tick(Buttons.RES_ACCEL)
     self.tick()
     self.assertEqual(self.state.preset_max_kph, 40)
@@ -71,19 +71,27 @@ class TestDriverMaximum(unittest.TestCase):
       self.tick(Buttons.RES_ACCEL)
     self.state._send_debug(self.out, SimpleNamespace(vl={}))
     with structs.CarState.from_bytes(self.out.to_bytes()) as decoded:
-      self.assertEqual(decoded.carSCustom.presetMaxSpeedKph, 35)
+      self.assertEqual(decoded.carSCustom.presetMaxSpeedKph, 40)
       self.assertTrue(decoded.carSCustom.presetEditing)
       self.assertEqual(decoded.carSCustom.driverMaxSpeedKph, 0)
       self.assertFalse(decoded.carSCustom.buttonTargetValid)
     self.tick()
     self.tick(Buttons.SET_DECEL)
     self.tick()
-    self.assertEqual(self.state.preset_max_kph, 34)
+    self.assertEqual(self.state.preset_max_kph, 39)
     for _ in range(110):
       self.tick(Buttons.SET_DECEL)
     self.assertEqual(self.tick(), 0)
     self.assertEqual(self.state.preset_max_kph, 30)
     self.assertIsNone(self.state.driver_max_speed_kph)
+
+  def test_standby_hold_repeats_by_ten_without_extra_release_step(self):
+    self.preset_40()
+    for button, expected in ((Buttons.RES_ACCEL, 60), (Buttons.SET_DECEL, 40)):
+      for _ in range(110):
+        self.tick(button)
+      self.tick()
+      self.assertEqual(self.state.preset_max_kph, expected)
 
   def test_manual_engagement_consumes_preset_once_after_fresh_scc(self):
     self.preset_40()
@@ -125,7 +133,7 @@ class TestDriverMaximum(unittest.TestCase):
     self.tick(Buttons.RES_ACCEL)
     self.signals["SCC12"]["ACCMode"] = 1
     self.signals["SCC11"]["VSetDis"] = 30
-    self.assertEqual(self.tick(), 35)
+    self.assertEqual(self.tick(), 40)
 
   def test_preset_cannot_be_authorized_while_braking_or_blocked(self):
     for reason in ("brake", "regen", "permission", "fault"):
