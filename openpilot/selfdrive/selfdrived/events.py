@@ -355,7 +355,7 @@ def modeld_lagging_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubM
 
 def wrong_gear_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   if CS.gearShifter == car.CarState.GearShifter.park and any(c.safetyModel == car.CarParams.SafetyModel.hyundaiCommunity for c in CP.safetyConfigs):
-    return NoEntryAlert("P단에서는 활성화할 수 없습니다", "오픈파일럿 사용 불가", priority=Priority.MID)
+    return NoEntryAlert("P단에서는 활성화할 수 없습니다", "openpilot 사용 불가", priority=Priority.MID)
   return NoEntryAlert("Gear not D")
 
 

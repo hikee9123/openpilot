@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from opendbc.car.hyundai.values import CAR
@@ -28,6 +29,12 @@ class TestParkEngagement(unittest.TestCase):
       assert sd.state_machine.update(sd.events) == (False, False)
       SelfdriveD.update_alerts(sd, cs)
       assert ("P단" in str(sd.AM.current_alert)) == refusal
+      if refusal:
+        alert = sd.AM.current_alert
+        # The Korean fallback atlas only includes ASCII and characters in the translation catalog.
+        catalog = Path(__file__).resolve().parents[2] / "ui/translations/app_ko.po"
+        chars = set(catalog.read_text(encoding="utf-8")) | set(map(chr, range(32, 127)))
+        assert not set(alert.alert_text_1 + alert.alert_text_2) - chars
       assert not sd.events.contains(ET.ENABLE)
 
     sd.events.add(EventName.buttonEnable)
