@@ -478,13 +478,15 @@ class CarStateCustom:
     self.speed_inputs_valid = True
     self.scc_vset_ns = vset_ns
     # Only a newer SCC11 reporting a higher setting acknowledges a speed increase.
-    # A timeout, manual input or an intervening SET must not authorize another RES.
+    # Expired requests release headroom without counting as a confirmed increase.
     if (self.pending_res is not None and vset_ns > self.pending_res.sent_ns and
         now - vset_ns <= FEEDBACK_MAX_AGE_NS and self.VSetDis >= self.pending_res.vset + 1):
-      # A delayed one-step RES may arrive after a SET. Preserve the SET deadline and retry budget.
+      # A delayed one-step RES may arrive after a SET. Preserve the SET deadline and attempt count.
       pending_set = self.pending_speed_press
       if pending_set is not None and pending_set.vset == self.pending_res.vset and self.VSetDis == pending_set.vset + 1:
         self.pending_speed_press = replace(pending_set, vset=self.VSetDis)
+      self.pending_res = self.pending_res.acknowledge(self.VSetDis)
+    if self.pending_res is not None and now - vset_ns <= FEEDBACK_MAX_AGE_NS and not self.pending_res.recent(vset_ns):
       self.pending_res = None
     if button != Buttons.NONE or self.clu_Main:
       self.pending_speed_press = None
@@ -691,9 +693,8 @@ class CarStateCustom:
     maximum = self.driver_max_speed_kph if self.acc_active else None
     carSCustom.driverMaxSpeedKph = maximum or 0
     carSCustom.sccAboveMax = maximum is not None and self.VSetDis > maximum
-    res_timeout = (self.acc_active and self.pending_res is not None and
-                   self.scc_vset_ns >= self.pending_res.sent_ns + ACK_TIMEOUT_NS)
-    carSCustom.sccButtonFailed = self.acc_active and (self.scc_button_failed or (res_timeout and not carSCustom.sccAboveMax))
+    res_timeout = (maximum is not None and self.VSetDis < maximum and self.pending_res is not None and
+                   (len(self.pending_res.sent_times) > 1 or self.scc_vset_ns >= self.pending_res.sent_ns + ACK_TIMEOUT_NS))
     if not self.acc_active:
       carSCustom.presetMaxSpeedKph = self.preset_max_kph or (self.TARGET_MIN_KPH if self.preset_editing else 0)
       carSCustom.presetEditing = self.preset_editing
@@ -707,6 +708,11 @@ class CarStateCustom:
                     (not following or self.speed_plan_valid) and
                     not ret.brakePressed and not ret.regenBraking and not ret.gasPressed and
                     self._current_cruise_button() == Buttons.NONE and not self.clu_Main)
+    # Warn during unanswered retries without reporting a stopped controller above MAX.
+    pending = self.pending_speed_press if self.acc_active else None
+    set_timeout = (valid_target and pending is not None and pending.attempts > 1 and
+                   self.VSetDis == pending.vset and target < self.VSetDis)
+    carSCustom.sccButtonFailed = self.acc_active and (self.scc_button_failed or ((set_timeout or res_timeout) and not carSCustom.sccAboveMax))
     carSCustom.buttonTargetValid = valid_target
     carSCustom.buttonTargetKph = float(target) if valid_target else 0.0
     if valid_target and following:
