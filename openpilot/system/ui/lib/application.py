@@ -703,7 +703,11 @@ class GuiApplication:
         codepoints = sorted(map(ord, unifont_chars if unifont else base_chars))
         font = rl.load_font_ex((fspath / font_weight_file).as_posix(), 16 if unifont else 200,
                                codepoints, len(codepoints))
-        if font_weight_file != FontWeight.UNIFONT:
+        if unifont:
+          # Match the 16 px bitmap font: draw only the glyph rectangle and preserve its pixel edges.
+          font.glyphPadding = 0
+          rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_POINT)
+        else:
           rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         self._fonts[font_weight_file] = font
     if multilang.requires_font_fallback():
