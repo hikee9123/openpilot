@@ -245,23 +245,6 @@ struct CarState {
     speedCandidateKph @10 :Int16; # 0이면 표시할 후보 없음
     buttonTargetKph @11 :Float32;
     buttonTargetValid @12 :Bool;
-    driverMaxSpeedKph @13 :UInt16; # 0 when no active driver limit
-    speedComparison @14 :SpeedComparison;
-    presetMaxSpeedKph @15 :UInt16; # display only while SCC is off, 0 if unset
-    presetEditing @16 :Bool;
-    sccButtonFailed @17 :Bool; # Automatic speed adjustment suspended for this SCC session
-    sccAboveMax @18 :Bool; # Stock set speed exceeds the active driver limit
-    sccStoppedExcessKph @19 :UInt16; # Diagnostic only, fresh SCC11 with No Message while stationary
-
-    # Diagnostic only. Compare shadowKph with buttonTargetKph in the same carState.
-    struct SpeedComparison {
-      valid @0 :Bool;
-      shadowKph @1 :Float32;
-      sccKph @2 :Float32;
-      mpcKph @3 :Float32;  # raw last speed before curve correction
-      aTarget @4 :Float32;  # m/s²
-      modelMonoTime @5 :UInt64;  # join to longitudinalPlan.modelMonoTime
-    }
 
     struct Tpms {
       unit @0 :Int16;

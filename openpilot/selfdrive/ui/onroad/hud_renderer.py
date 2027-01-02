@@ -2,7 +2,7 @@ import raylib_nb as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
-from openpilot.selfdrive.ui.custom_settings import button_target_mode, driver_max_speed, preset_max_speed
+from openpilot.selfdrive.ui.custom_settings import button_target_mode, button_target_speed
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -58,8 +58,8 @@ class HudRenderer(Widget):
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
     self.speed: float = 0.0
-    self.show_driver_max = False
-    self.preset_color = None
+    self.button_target = None
+    self.target_mode = False
     self.v_ego_cluster_seen: bool = False
 
     self._font_semi_bold: rl.Font = gui_app.font(FontWeight.SEMI_BOLD)
@@ -69,27 +69,23 @@ class HudRenderer(Widget):
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
-    self.preset_color = None
     if not ui_state.received_since_started("carState"):
       self.is_cruise_set = False
       self.set_speed = SET_SPEED_NA
       self.speed = 0.0
-      self.show_driver_max = False
+      self.button_target = None
+      self.target_mode = False
       return
 
     car_state = sm['carState']
 
-    self.show_driver_max = button_target_mode(car_state)
-    if self.show_driver_max:
-      live = sm.all_checks(['carState', 'selfdriveState'])
-      preset = preset_max_speed(car_state, live)
-      if preset is not None:
-        self.preset_color = rl.YELLOW if car_state.carSCustom.presetEditing else COLORS.GREY
-      self.set_speed = preset or driver_max_speed(car_state, live, sm['selfdriveState'].enabled) or SET_SPEED_NA
-    else:
-      self.set_speed = car_state.vCruiseCluster
+    self.target_mode = button_target_mode(car_state)
+    self.button_target = button_target_speed(car_state, sm.all_checks(['carState', 'selfdriveState']),
+                                             sm['selfdriveState'].enabled)
+
+    self.set_speed = (self.button_target if self.button_target is not None else SET_SPEED_NA) if self.target_mode else car_state.vCruiseCluster
     self.is_cruise_set = 0 < self.set_speed < SET_SPEED_NA
-    self.is_cruise_available = self.set_speed != -1
+    self.is_cruise_available = self.target_mode or self.set_speed != -1
 
     if self.is_cruise_set and not ui_state.is_metric:
       self.set_speed *= KM_TO_MILE
@@ -129,9 +125,7 @@ class HudRenderer(Widget):
 
     max_color = COLORS.GREY
     set_speed_color = COLORS.DARK_GREY
-    if self.preset_color is not None:
-      max_color = set_speed_color = self.preset_color
-    elif self.is_cruise_set:
+    if self.is_cruise_set:
       set_speed_color = COLORS.WHITE
       if ui_state.status == UIStatus.ENGAGED:
         max_color = COLORS.ENGAGED
@@ -140,19 +134,19 @@ class HudRenderer(Widget):
       elif ui_state.status == UIStatus.OVERRIDE:
         max_color = COLORS.OVERRIDE
 
-    max_text = "MAX" if self.show_driver_max else tr("MAX")
-    max_text_width = measure_text_cached(self._font_semi_bold, max_text, FONT_SIZES.max_speed).x
+    max_text = tr("Target speed") if self.target_mode else tr("MAX")
+    label_size = 30 if self.target_mode else FONT_SIZES.max_speed
+    max_text_width = measure_text_cached(self._font_semi_bold, max_text, label_size).x
     rl.draw_text_ex(
       self._font_semi_bold,
       max_text,
       rl.Vector2(x + (set_speed_width - max_text_width) / 2, y + 27),
-      FONT_SIZES.max_speed,
+      label_size,
       0,
       max_color,
     )
 
-    placeholder = "--" if self.show_driver_max else CRUISE_DISABLED_CHAR
-    set_speed_text = str(round(self.set_speed)) if self.is_cruise_set else placeholder
+    set_speed_text = ("--" if self.target_mode else CRUISE_DISABLED_CHAR) if not self.is_cruise_set else str(round(self.set_speed))
     speed_text_width = measure_text_cached(self._font_bold, set_speed_text, FONT_SIZES.set_speed).x
     rl.draw_text_ex(
       self._font_bold,

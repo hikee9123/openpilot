@@ -79,9 +79,7 @@ class UIState:
         "vehicleParameters",
         "testJoystick",
         "rawAudioData",
-      ],
-      # Conflated subscriptions receive at most one message per UI frame.
-      frequency=gui_app.target_fps,
+      ]
     )
 
     self.prime_state = PrimeState()

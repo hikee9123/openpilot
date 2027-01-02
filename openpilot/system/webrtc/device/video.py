@@ -8,7 +8,6 @@ from teleoprtc.tracks import TiciVideoStreamTrack
 from openpilot.cereal import messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.params import Params
-from openpilot.system.loggerd.log_upload import require_uploads
 
 
 # v4l2 buffer flag marking an encoded keyframe (linux/videodev2.h)
@@ -100,6 +99,4 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
     self._pts =  ((time.monotonic_ns() - self._t0_ns) * self._clock_rate) // 1_000_000_000
     self.log_debug("track sending frame %d", self._pts)
 
-    frame = EncodedVideoFrame(self._build_frame_data(msg), self._pts)
-    require_uploads(self.params)
-    return frame
+    return EncodedVideoFrame(self._build_frame_data(msg), self._pts)

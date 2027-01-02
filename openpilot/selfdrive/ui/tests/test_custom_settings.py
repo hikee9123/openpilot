@@ -2,8 +2,8 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from openpilot.selfdrive.ui.custom_settings import (button_target_speed, custom_setting_editable, debug_info_rows, migrate_lane_change_delay,
-                                                   parse_custom_settings, update_custom_setting, vehicle_info_lines)
+from openpilot.selfdrive.ui.custom_settings import (button_target_speed, custom_setting_editable, migrate_lane_change_delay, parse_custom_settings,
+                                                   update_custom_setting, vehicle_info_lines)
 
 
 class FakeParams:
@@ -20,49 +20,6 @@ class FakeParams:
 
 
 class TestCustomSettings(unittest.TestCase):
-  def test_scc_warning_reports_set_speed_and_latched_failure_independently(self):
-    from openpilot.selfdrive.ui.custom_settings import scc_warning
-    data = SimpleNamespace(sccButtonFailed=False, sccAboveMax=False, buttonTargetValid=False)
-    self.assertEqual(scc_warning(data), "")
-    data.sccAboveMax = True
-    self.assertEqual(scc_warning(data), "SCC set speed above MAX")
-    self.assertEqual(scc_warning(data, standstill=True), "SCC above MAX - adjustment paused while stopped")
-    data.sccButtonFailed = True
-    self.assertEqual(scc_warning(data), "SCC above MAX - auto adjustment stopped")
-    data.buttonTargetValid = True
-    self.assertEqual(scc_warning(data), "SCC set speed above MAX")
-    data.sccAboveMax = False
-    self.assertEqual(scc_warning(data), "SCC not responding - check set speed")
-
-  def test_pending_max_is_display_only_and_requires_live_main(self):
-    from openpilot.selfdrive.ui.custom_settings import driver_max_speed, preset_max_speed
-    data = SimpleNamespace(supportedCars=["IG"], driverMaxSpeedKph=0, presetMaxSpeedKph=80)
-    state = SimpleNamespace(carSCustom=data, cruiseState=SimpleNamespace(available=True))
-    self.assertIsNone(driver_max_speed(state, True, True))
-    self.assertEqual(preset_max_speed(state, True), 80)
-    self.assertIsNone(preset_max_speed(state, False))
-    state.cruiseState.available = False
-    self.assertIsNone(preset_max_speed(state, True))
-    state.cruiseState.available = True
-    data.driverMaxSpeedKph = 45
-    self.assertIsNone(preset_max_speed(state, True))
-    data.driverMaxSpeedKph = 0
-    for value in (0, 29, 146):
-      data.presetMaxSpeedKph = value
-      self.assertIsNone(preset_max_speed(state, True))
-
-  def test_driver_maximum_is_independent_of_button_target(self):
-    from openpilot.selfdrive.ui import custom_settings
-    data = SimpleNamespace(supportedCars=['IG'], driverMaxSpeedKph=100, buttonTargetValid=False, buttonTargetKph=0)
-    state = SimpleNamespace(carSCustom=data)
-    self.assertIsNone(button_target_speed(state, True, True))
-    self.assertEqual(custom_settings.driver_max_speed(state, True, True), 100)
-    self.assertIsNone(custom_settings.driver_max_speed(state, False, True))
-    self.assertIsNone(custom_settings.driver_max_speed(state, True, False))
-    for value in (0, 29, 146):
-      data.driverMaxSpeedKph = value
-      self.assertIsNone(custom_settings.driver_max_speed(state, True, True))
-
   def test_button_target_requires_live_enabled_valid_data(self):
     data = SimpleNamespace(supportedCars=['IG'], buttonTargetValid=True, buttonTargetKph=75.4)
     state = SimpleNamespace(carSCustom=data)
@@ -135,29 +92,6 @@ class TestCustomSettings(unittest.TestCase):
     state = SimpleNamespace(carSCustom=SimpleNamespace(supportedCars=["IG"], speedCandidateKph=85))
     settings = parse_custom_settings('{"ShowSpeedCandidate":1}')
     self.assertEqual(vehicle_info_lines(state, settings), [])
-
-  def test_debug_rows_are_separate_from_vehicle_info(self):
-    sample = SimpleNamespace(valid=True, shadowKph=86.4, sccKph=90, aTarget=-1., mpcKph=110)
-    data = SimpleNamespace(supportedCars=["IG"], speedComparison=sample, buttonTargetValid=True, buttonTargetKph=100, gapSet=3,
-                           alertTextMsg1="MD=1", alertTextMsg2="", alertTextMsg3="IG=1")
-    state = SimpleNamespace(carSCustom=data, aEgo=-0.4)
-    settings = parse_custom_settings('{"ShowCruiseGap":1}')
-    self.assertEqual(debug_info_rows(state, settings), ((), ()))
-    settings["ShowDebugMessage"] = 1
-    self.assertEqual(vehicle_info_lines(state, settings), ["Cruise gap 3"])
-    metrics, messages = debug_info_rows(state, settings)
-    self.assertEqual(metrics, ("BTN 100.0   SIM 86.4 km/h", "SCC 90   MPC 110.0 km/h", "aT -1.00   aE -0.40 m/s²"))
-    self.assertEqual(messages, ("MD=1", "", "IG=1"))
-    sample.valid = False
-    self.assertEqual(debug_info_rows(state, settings), ((), messages))
-    sample.valid = True
-    data.buttonTargetValid = False
-    self.assertEqual(debug_info_rows(state, settings), ((), messages))
-    data.buttonTargetValid = True
-    data.alertTextMsg1 = data.alertTextMsg3 = ""
-    self.assertEqual(debug_info_rows(state, settings), (metrics, ()))
-    data.supportedCars = []
-    self.assertEqual(debug_info_rows(state, settings), ((), ()))
 
 
 if __name__ == "__main__":

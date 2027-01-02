@@ -6,13 +6,11 @@ from typing import Any
 import fastcapnp as capnp
 
 from openpilot.cereal import messaging
-from openpilot.common.params import Params
 
 
 class CerealOutgoingMessageProxy:
   def __init__(self, services: list[str], enabled: bool = True, raw: bool = False):
     self.logger = logging.getLogger("webrtcd")
-    self.params = Params()
     self.services = list(services)
     self.raw = raw
     if raw:
@@ -40,15 +38,12 @@ class CerealOutgoingMessageProxy:
 
     return msg_dict
 
-  def _send(self, data: bytes) -> None:
-    for channel in self.channels:
-      if channel.is_open() and (not self.raw or len(data) <= channel.max_message_size()) and self.params.get_bool("UploadLogs"):
-        channel.send(data)
-
   def update_raw(self):
     for sock in self.socks:
       for dat in messaging.drain_sock_raw(sock):
-        self._send(dat)
+        for channel in self.channels:
+          if channel.is_open() and len(dat) <= channel.max_message_size():
+            channel.send(dat)
 
   def update(self):
     if self.raw:
@@ -63,7 +58,11 @@ class CerealOutgoingMessageProxy:
       msg_dict = self.to_json(self.sm[service])
       mono_time, valid = self.sm.logMonoTime[service], self.sm.valid[service]
       outgoing_msg = {"type": service, "logMonoTime": mono_time, "valid": valid, "data": msg_dict}
-      self._send(json.dumps(outgoing_msg).encode())
+      encoded_msg = json.dumps(outgoing_msg).encode()
+      for channel in self.channels:
+        if not channel.is_open():
+          continue
+        channel.send(encoded_msg)
 
   async def run(self):
     while True:

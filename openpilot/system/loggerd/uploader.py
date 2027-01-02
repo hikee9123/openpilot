@@ -12,10 +12,10 @@ from collections.abc import Iterator
 from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
 from openpilot.common.api import Api
+from openpilot.common.utils import get_upload_stream
 from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.hardware.hw import Paths
-from openpilot.system.loggerd.log_upload import UploadDisabled, log_upload_stream, require_uploads
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 from openpilot.common.swaglog import cloudlog
 
@@ -86,9 +86,6 @@ class Uploader:
     self.immediate_priority = {"qlog": 0, "qlog.zst": 0, "qcamera.ts": 1}
 
   def list_upload_files(self, metered: bool) -> Iterator[tuple[str, str, str]]:
-    if not self.params.get_bool("UploadLogs"):
-      return
-
     r = self.params.get("AthenadRecentlyViewedRoutes")
     requested_routes = [] if r is None else [route for route in r.split(",") if route]
 
@@ -141,7 +138,6 @@ class Uploader:
     return None
 
   def do_upload(self, key: str, fn: str):
-    require_uploads(self.params)
     url_resp = self.api.get("v1.4/" + self.dongle_id + "/upload_url/", timeout=10, path=key, access_token=self.api.get_token())
     if url_resp.status_code == 412:
       return url_resp
@@ -154,9 +150,15 @@ class Uploader:
     if fake_upload:
       return FakeResponse()
 
-    compress = key.endswith('.zst') and not fn.endswith('.zst')
-    with log_upload_stream(fn, compress, self.params) as (stream, size):
-      return requests.put(url, data=stream, headers={**headers, "Content-Length": str(size)}, timeout=10)
+    stream = None
+    try:
+      compress = key.endswith('.zst') and not fn.endswith('.zst')
+      stream, _ = get_upload_stream(fn, compress)
+      response = requests.put(url, data=stream, headers=headers, timeout=10)
+      return response
+    finally:
+      if stream:
+        stream.close()
 
   def upload(self, name: str, key: str, fn: str, network_type: int, metered: bool) -> bool:
     try:
@@ -180,8 +182,6 @@ class Uploader:
       last_exc = None
       try:
         stat = self.do_upload(key, fn)
-      except UploadDisabled:
-        return False
       except Exception as e:
         last_exc = (e, traceback.format_exc())
 
@@ -247,9 +247,6 @@ def main(exit_event: threading.Event | None = None) -> None:
 
   backoff = 0.1
   while not exit_event.is_set():
-    if not params.get_bool("UploadLogs"):
-      exit_event.wait(1)
-      continue
     sm.update(0)
     offroad = params.get_bool("IsOffroad")
     network_type = sm['deviceState'].networkType if not force_wifi else NetworkType.wifi

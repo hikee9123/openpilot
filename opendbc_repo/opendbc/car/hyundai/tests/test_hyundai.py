@@ -116,14 +116,8 @@ class TestHyundaiFingerprint(unittest.TestCase):
     cc = structs.CarControl()
     cc.enabled = True
     out = structs.CarState()
-    out.canValid = True
     out.cruiseState.available = True
-    custom = SimpleNamespace(cruise_set_mode=1, driver_max_speed_kph=90, plan_accel_allowed=False, VSetDis=80,
-                             clu_Main=False, clu_Vanz=0, controlsAllowed=True, cruise_settings_valid=True, scc_button_failed=False,
-                             standstill_resume_sent=False, pending_speed_press=None, pending_res=None, acc_active=True,
-                             monitor=SimpleNamespace(buttons_ready=True, returned_counter=None, handover_counter=None,
-                                                     inhibit_control=False, release_pending=False))
-    car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=custom, cruise_buttons=[0])
+    car_state = SimpleNamespace(lkas11={}, lkas11_counter=None, clu11={}, out=out, customCS=SimpleNamespace())
 
     with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_lkas11", return_value=(0x340, b"", 0)):
       for brake, regen, cancel, resume in ((False, False, False, False), (True, False, False, False),
@@ -138,40 +132,6 @@ class TestHyundaiFingerprint(unittest.TestCase):
           assert controller.customCC.create_button_messages.call_count == int(not (brake or regen or cancel or resume))
           assert controller.customCC.NC.reset.call_count == int(brake or regen or cancel)
 
-      # Button response errors permit MAX correction, a vehicle ACC fault does not.
-      cc.cruiseControl.resume = False
-      custom.scc_button_failed, custom.VSetDis, custom.driver_max_speed_kph = True, 50, 30
-      out.accFaulted = True
-      controller.customCC.create_button_messages.reset_mock()
-      controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
-      controller.customCC.create_button_messages.assert_not_called()
-      out.accFaulted = False
-      custom.scc_button_failed, custom.driver_max_speed_kph = False, 90
-
-      # The regular standstill resume path must respect the same limits as custom buttons.
-      cc.cruiseControl.resume = True
-      controller.frame = 100
-      out.cruiseState.standstill = True
-      with patch("opendbc.car.hyundai.carcontroller.hyundaican.create_clu11", return_value=(0x4F1, b"", 0)):
-        for allowed, vset, expect_resume in ((False, 80, False), (True, 95, False), (True, 90, False), (True, 89, True), (True, 89, False)):
-          controller.frame += 20
-          car_state.customCS.plan_accel_allowed = allowed
-          car_state.customCS.VSetDis = vset
-          msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
-          assert sum(addr == 0x4F1 for addr, _, _ in msgs) == int(expect_resume)
-        custom.standstill_resume_sent = False
-        for mode, fresh, failed in ((0, False, False), (1, True, True)):
-          controller.frame += 20
-          custom.cruise_set_mode, custom.cruise_settings_valid, custom.scc_button_failed = mode, fresh, failed
-          msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
-          assert not any(addr == 0x4F1 for addr, _, _ in msgs)
-        custom.cruise_set_mode, custom.scc_button_failed = 0, False
-        for ready, expected in ((False, 0), (True, 1), (True, 0)):
-          controller.frame += 20
-          custom.monitor.buttons_ready = ready
-          msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, car_state, cc)
-          assert sum(addr == 0x4F1 for addr, _, _ in msgs) == expected
-
   @patch("opendbc.car.hyundai.custom.interface.Params")
   def test_community_custom_state_brake_priority(self, params):
     params.return_value.get_bool.return_value = False
@@ -183,7 +143,7 @@ class TestHyundaiFingerprint(unittest.TestCase):
     def enable_cruise(ret, *_args):
       ret.cruiseState.enabled = True
 
-    fake_state = SimpleNamespace(update=Mock(side_effect=enable_cruise), monitor=SimpleNamespace(inhibit_control=False))
+    fake_state = SimpleNamespace(update=Mock(side_effect=enable_cruise))
     define = SimpleNamespace(dv={"ELECT_GEAR": {"Elect_Gear_Shifter": {}}})
     with patch("opendbc.car.hyundai.carstate.CANDefine", return_value=define), \
          patch("opendbc.car.hyundai.custom.carstate.CarStateCustom", return_value=fake_state):
@@ -218,49 +178,14 @@ class TestHyundaiFingerprint(unittest.TestCase):
     controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
     cc = structs.CarControl()
     cs = SimpleNamespace(lkas11=defaultdict(int), out=structs.CarState(), customCS=None)
-    for main, camera, expected in [(False, None, None), (False, 13, None), (False, 14, None),
+    for main, camera, expected in [(False, None, 0), (False, 13, 14), (False, 14, 15),
                                    (True, 15, 0), (True, None, 1), (True, 2, 2), (True, 2, 3),
-                                   (False, 8, None), (True, 9, 10)]:
+                                   (False, 8, 9), (True, 9, 10)]:
       cs.out.cruiseState.available = main
       cs.lkas11_counter = camera
       msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
-      lkas = [data for addr, data, bus in msgs if addr == 0x340 and bus == 0]
-      if expected is None:
-        assert not lkas
-      else:
-        assert len(lkas) == 1 and lkas[0][4] >> 4 == expected
-        assert lkas[0][7] & 7 == 1  # MAIN ON, 제어 해제 시 흰색 표시
+      assert msgs[0][0] == 0x340 and msgs[0][1][4] >> 4 == expected
       controller.frame += 1
-
-    # MAIN OFF에서 추적한 카메라 순번을 이어가며 지연된 송신 확인으로 되감지 않는다.
-    cs.customCS = SimpleNamespace(monitor=SimpleNamespace(returned_counter=15, buttons_ready=False, inhibit_control=False,
-                                                         release_pending=False))
-    for main, camera, expected in ((False, 13, None), (True, 1, 15), (True, 2, 0)):
-      cs.out.cruiseState.available = main
-      cs.lkas11_counter = camera
-      msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
-      self.assertEqual([d[4] >> 4 for a, d, _ in msgs if a == 0x340], [] if expected is None else [expected])
-
-  @patch("opendbc.car.hyundai.custom.interface.Params")
-  def test_ig_main_off_stock_lkas_display(self, params):
-    params.return_value.get_bool.return_value = False
-    fingerprint = gen_empty_fingerprint()
-    fingerprint[0].update({0x420: 8, 0x421: 8})
-    fingerprint[2][0x485] = 4
-    cp = CarInterface.get_params(CAR.HYUNDAI_AZERA_HEV_6TH_GEN, fingerprint, [], False, False, False)
-    cc = structs.CarControl()
-    cs = SimpleNamespace(lkas11=defaultdict(int), lkas11_counter=7, out=structs.CarState(), customCS=None)
-    cs.out.cruiseState.available = False
-    for model in (CarParams.SafetyModel.hyundaiCommunity, CarParams.SafetyModel.hyundai):
-      cp.safetyConfigs[0].safetyModel = model
-      controller = CarController(DBC[CAR.HYUNDAI_AZERA_HEV_6TH_GEN], cp)
-      # 순정 대기, 소등, 경고 모두 동일한 경로로 전달한다. 일반 현대 모드는 기존 송신을 유지한다.
-      for icon, warning in ((1, 0), (0, 0), (4, 4)):
-        cs.lkas11.update(CF_Lkas_FcwOpt_USM=icon, CF_Lkas_SysWarning=warning)
-        msgs = controller.create_can_msgs(False, 0, False, 0., 0., False, cc.hudControl, cc.actuators, cs, cc)
-        self.assertEqual(sum(addr == 0x340 for addr, _, _ in msgs), int(model == CarParams.SafetyModel.hyundai))
-        self.assertEqual(cs.lkas11["CF_Lkas_FcwOpt_USM"], icon)
-        self.assertEqual(cs.lkas11["CF_Lkas_SysWarning"], warning)
 
   def test_feature_detection(self):
     # LKA steering

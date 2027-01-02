@@ -103,23 +103,6 @@ def button_target_mode(car_state):
   return bool(car_state.carSCustom.supportedCars)
 
 
-def driver_max_speed(car_state, live, enabled):
-  if live and enabled and button_target_mode(car_state):
-    maximum = car_state.carSCustom.driverMaxSpeedKph
-    if 30 <= maximum <= 145:
-      return maximum
-  return None
-
-
-def preset_max_speed(car_state, live):
-  """Standby MAX can be visible before engagement. Never expose it as an active limit."""
-  data = car_state.carSCustom
-  if live and button_target_mode(car_state) and car_state.cruiseState.available and not data.driverMaxSpeedKph:
-    if 30 <= data.presetMaxSpeedKph <= 145:
-      return data.presetMaxSpeedKph
-  return None
-
-
 def button_target_speed(car_state, live, enabled):
   """Return the active button-control target in km/h, or None when unavailable."""
   if not live or not enabled:
@@ -129,18 +112,6 @@ def button_target_speed(car_state, live, enabled):
   if button_target_mode(car_state) and data.buttonTargetValid and math.isfinite(target) and 30 <= target <= 210:
     return target
   return None
-
-
-def scc_warning(data, tr=lambda text: text, *, standstill=False):
-  if data.sccAboveMax:
-    if standstill:
-      return tr("SCC above MAX - adjustment paused while stopped")
-    if data.sccButtonFailed and not data.buttonTargetValid:
-      return tr("SCC above MAX - auto adjustment stopped")
-    return tr("SCC set speed above MAX")
-  if data.sccButtonFailed:
-    return tr("SCC not responding - check set speed")
-  return ""
 
 
 def vehicle_info_lines(car_state, settings, translate=lambda text: text):
@@ -162,20 +133,6 @@ def vehicle_info_lines(car_state, settings, translate=lambda text: text):
     lines.append(translate("Cruise gap") + " " + (str(data.gapSet) if 1 <= data.gapSet <= 4 else "--"))
   if settings["ShowVehicleDiagnostics"]:
     lines.append(translate("Brake input") + " " + (f"{data.breakPos:.0f}" if math.isfinite(data.breakPos) else "--"))
+  if settings["ShowDebugMessage"]:
+    lines.extend(text for text in (data.alertTextMsg1, data.alertTextMsg2, data.alertTextMsg3) if text)
   return lines
-
-
-def debug_info_rows(car_state, settings):
-  """Keep each message in its own column even when an adjacent message is missing."""
-  data = car_state.carSCustom
-  if not settings["ShowDebugMessage"] or not data.supportedCars:
-    return (), ()
-
-  metrics = ()
-  sample = data.speedComparison
-  if sample.valid and data.buttonTargetValid:
-    metrics = (f"BTN {data.buttonTargetKph:.1f}   SIM {sample.shadowKph:.1f} km/h",
-               f"SCC {sample.sccKph:.0f}   MPC {sample.mpcKph:.1f} km/h",
-               f"aT {sample.aTarget:+.2f}   aE {car_state.aEgo:+.2f} m/s²")
-  messages = (data.alertTextMsg1, data.alertTextMsg2, data.alertTextMsg3)
-  return metrics, messages if any(messages) else ()

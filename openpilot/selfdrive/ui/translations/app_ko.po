@@ -959,12 +959,6 @@ msgstr "주행 로그 기록"
 msgid "Save driving data and video on this device. Diagnostic logs are kept separately."
 msgstr "주행 데이터와 영상을 기기에 저장합니다. 진단 로그는 별도로 보관됩니다."
 
-msgid "Log uploads"
-msgstr "로그 업로드"
-
-msgid "Off blocks log and video uploads, remote driving data access and live video. Enabling may upload past logs."
-msgstr "끄면 주행 및 진단 로그와 영상 업로드, 주행 정보 원격 조회, 실시간 영상 공유를 차단합니다. 켜면 이전 기록도 업로드될 수 있습니다."
-
 msgid "Stored driving logs"
 msgstr "저장된 주행 로그"
 
@@ -1015,16 +1009,4 @@ msgstr "다음 부팅 시 재빌드"
 
 msgid "Run the normal build once, keeping your fast boot preference."
 msgstr "빠른 부팅 설정을 유지하고 다음 부팅에만 일반 빌드를 실행합니다."
-
-msgid "SCC above MAX - auto adjustment stopped"
-msgstr "SCC 설정속도 MAX 초과 · 자동 조절 중단"
-
-msgid "SCC above MAX - adjustment paused while stopped"
-msgstr "SCC 설정속도 MAX 초과 · 정차 중 보정 대기"
-
-msgid "SCC not responding - check set speed"
-msgstr "SCC 응답 없음 · 설정속도를 확인하세요"
-
-msgid "SCC set speed above MAX"
-msgstr "SCC 설정속도가 MAX를 초과했습니다"
 

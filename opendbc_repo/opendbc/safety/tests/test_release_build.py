@@ -57,28 +57,6 @@ int main(void) {
       assert(safety_fwd_hook(0, mdps.addr) == (stock_mdps ? 2 : -1));
       assert(safety_tx_hook(&host_mdps) == !stock_mdps);
       assert(safety_fwd_hook(2, 0x340) == (main_on ? -1 : 0));
-      if ((params[i] == 2U) && !main_on) {
-        // IG HEV: 최초 OFF와 ON에서 OFF로 전환한 직후 모두 순정 대기·소등·경고를 보존한다.
-        const uint8_t icons[] = {1U, 0U, 4U};
-        for (unsigned int j = 0U; j < sizeof(icons); j++) {
-          CANPacket_t camera = {.addr = 0x340U, .bus = 2U, .data_len_code = 8U};
-          camera.data[0] = (icons[j] == 1U) ? 4U : 0U;
-          camera.data[1] = (icons[j] == 4U) ? 1U : 0U;
-          camera.data[3] = 4U;
-          camera.data[4] = (uint8_t)(j << 4);
-          camera.data[7] = (icons[j] == 0U) ? 0x18U : (0x10U | icons[j]);
-          camera.data[6] = (uint8_t)(camera.data[0] + camera.data[1] + camera.data[3] + camera.data[4] + camera.data[7]);
-          const int destination = safety_fwd_hook(2, camera.addr);
-          assert(destination == 0);
-          assert(safety_rx_hook(&camera));
-          CANPacket_t forwarded = camera;
-          assert(safety_fwd_transform(&forwarded, destination));
-          assert(memcmp(forwarded.data, camera.data, 8U) == 0);
-          CANPacket_t host = camera;
-          host.bus = 0U;
-          assert(!safety_tx_hook(&host));
-        }
-      }
       if (stock_mdps) {
         CANPacket_t forwarded = mdps;
         assert(safety_fwd_transform(&forwarded, 2));
@@ -91,8 +69,7 @@ int main(void) {
   assert(safety_setup.current_hooks == &hyundai_community_hooks);
   CANPacket_t cancel = {.addr = 0x4F1U, .data_len_code = 4U, .data = {4U, 0U, 0U, 0x10U}};
   assert(safety_rx_hook(&cancel));
-  // MAIN OFF에서 CANCEL 입력만으로 제어가 시작되지 않는다.
-  assert(!safety.controls_allowed && !safety.cruise_engaged_prev);
+  assert(safety.controls_allowed && safety.cruise_engaged_prev);
   assert(set_safety_hooks(24U, 2U) == 0);
 
   CANPacket_t hda = {.addr = 0x485U, .bus = 2U, .data_len_code = 4U, .data = {0x12U, 0x34U, 0x46U, 0x78U}};
