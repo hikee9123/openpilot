@@ -24,13 +24,6 @@ class TestBuild(unittest.TestCase):
 static uint32_t now = 1000U;
 uint32_t microsecond_timer_get(void) { return now; }
 
-static void divergent_transform(CANPacket_t *msg, int destination_bus) {
-  (void)destination_bus;
-  if (safety.acc_main_on) {
-    msg->data[2] |= 0x10U;
-  }
-}
-
 int main(void) {
   const uint16_t params[] = {0U, 1U, 2U, 8U, 10U};
   for (unsigned int i = 0U; i < sizeof(params) / sizeof(params[0]); i++) {
@@ -44,25 +37,6 @@ int main(void) {
     assert(safety_a.setup.hyundai_ev_gas_signal == ((params[i] & 1U) != 0U));
     assert(safety_a.setup.hyundai_hybrid_gas_signal == ((params[i] & 3U) == 2U));
     assert(safety_a.setup.hyundai_camera_scc == ((params[i] & 8U) != 0U));
-
-    CANPacket_t main_msg = {.addr = 0x420U, .bus = safety_a.setup.hyundai_camera_scc ? 2U : 0U, .data_len_code = 8U};
-    CANPacket_t mdps = {.addr = 0x251U, .bus = 0U, .data_len_code = 8U, .data = {1U, 2U, 255U, 4U, 5U, 6U, 7U, 8U}};
-    CANPacket_t host_mdps = mdps;
-    host_mdps.bus = 2U;
-    for (unsigned int step = 0U; step < 3U; step++) {
-      const bool main_on = step == 1U;
-      main_msg.data[0] = main_on ? 1U : 0U;
-      assert(safety_rx_hook(&main_msg));
-      const bool stock_mdps = !main_on || (params[i] == 2U);
-      assert(safety_fwd_hook(0, mdps.addr) == (stock_mdps ? 2 : -1));
-      assert(safety_tx_hook(&host_mdps) == !stock_mdps);
-      assert(safety_fwd_hook(2, 0x340) == (main_on ? -1 : 0));
-      if (stock_mdps) {
-        CANPacket_t forwarded = mdps;
-        assert(safety_fwd_transform(&forwarded, 2));
-        assert(memcmp(forwarded.data, mdps.data, 8U) == 0);
-      }
-    }
   }
   assert(set_safety_hooks(65535U, 0U) == -1);
   assert(set_safety_hooks(24U, 2U) == 0);
@@ -72,39 +46,15 @@ int main(void) {
   assert(safety.controls_allowed && safety.cruise_engaged_prev);
   assert(set_safety_hooks(24U, 2U) == 0);
 
-  CANPacket_t hda = {.addr = 0x485U, .bus = 2U, .data_len_code = 4U, .data = {0x12U, 0x34U, 0x46U, 0x78U}};
-  const uint8_t original[4] = {0x12U, 0x34U, 0x46U, 0x78U};
+  CANPacket_t hda = {.addr = 0x485U, .bus = 2U, .data_len_code = 4U, .data = {0x12U, 0x34U, 0x56U, 0x78U}};
+  const uint8_t original[4] = {0x12U, 0x34U, 0x56U, 0x78U};
   assert(safety_fwd_hook(2, hda.addr) == 0);
   assert(!safety_tx_hook(&hda));
-  assert(safety_fwd_transform(&hda, 0));
   assert(memcmp(hda.data, original, sizeof(original)) == 0);
 
   CANPacket_t scc11 = {.addr = 0x420U, .data_len_code = 8U, .data = {1U}};
   assert(safety_rx_hook(&scc11));
   assert(safety_fwd_hook(2, hda.addr) == 0);
-  assert(safety_fwd_transform(&hda, 0));
-  assert(memcmp(hda.data, original, sizeof(original)) == 0);
-  CANPacket_t scc12 = {.addr = 0x421U, .data_len_code = 8U, .data = {0U, 0x20U}};
-  scc12.data[7] = 1U;
-  scc12.data[7] |= hyundai_community_compute_checksum(&scc12) << 4;
-  assert(safety_rx_hook(&scc12));
-  safety_heartbeat(true);
-  assert(safety_fwd_transform(&hda, 2));
-  assert(memcmp(hda.data, original, sizeof(original)) == 0);
-  hda.bus = 0U;
-  assert(safety_fwd_transform(&hda, 0));
-  assert(memcmp(hda.data, original, sizeof(original)) == 0);
-  hda.bus = 2U;
-  assert(safety_fwd_transform(&hda, 0));
-  assert(hda.data[0] == original[0] && hda.data[1] == original[1]);
-  assert(hda.data[2] == (original[2] | 0x10U) && hda.data[3] == original[3]);
-  hda.data[2] = original[2];
-  safety_heartbeat(false);
-  assert(safety_fwd_transform(&hda, 0));
-  assert(memcmp(hda.data, original, sizeof(original)) == 0);
-  safety_heartbeat(true);
-  now += 100000U;
-  assert(safety_fwd_transform(&hda, 0));
   assert(memcmp(hda.data, original, sizeof(original)) == 0);
   hda.bus = 0U;
   assert(!safety_tx_hook(&hda));
@@ -113,18 +63,8 @@ int main(void) {
   assert(safety_fwd_hook(2, hda.addr) == 0);
   safety_a.state.relay_malfunction = true;
   safety_b.state.relay_malfunction = true;
-  assert(safety_fwd_hook(0, 0x251) == -1);
   assert(safety_fwd_hook(2, hda.addr) == -1);
   assert(memcmp(hda.data, original, sizeof(original)) == 0);
-
-  safety_hooks divergent = hyundai_community_hooks;
-  divergent.fwd_transform = divergent_transform;
-  safety_a.setup.current_hooks = &divergent;
-  safety_b.setup.current_hooks = &divergent;
-  safety_a.state.acc_main_on = true;
-  safety_b.state.acc_main_on = false;
-  assert(!safety_fwd_transform(&hda, 0));
-  assert(safety_redundancy_fault);
   return 0;
 }
 """

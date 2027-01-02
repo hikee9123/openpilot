@@ -61,29 +61,19 @@ static const CanMsg HYUNDAI_COMMUNITY_TX_MSGS[] = {
 };
 
 #define HYUNDAI_COMMUNITY_SCC11_TIMEOUT 1000000U
-#define HYUNDAI_COMMUNITY_SCC12_TIMEOUT 100000U
 
 // 공통 수신 검사기는 수신 시각을 현재 안전 상태 복사본에 저장한다.
-static bool hyundai_community_stock_passthrough_at(uint32_t now) {
+static bool hyundai_community_stock_passthrough(void) {
   const safety_config *config = &safety_setup.current_safety_config;
   bool scc11_fresh = false;
   for (int i = 0; i < config->rx_checks_len; i++) {
     const RxStatus *status = &safety.rx_status[i];
     if (status->msg_seen && (config->rx_checks[i].msg[status->index].addr == 0x420U)) {
-      scc11_fresh = safety_get_ts_elapsed(now, status->last_timestamp) < HYUNDAI_COMMUNITY_SCC11_TIMEOUT;
+      scc11_fresh = safety_get_ts_elapsed(microsecond_timer_get(), status->last_timestamp) < HYUNDAI_COMMUNITY_SCC11_TIMEOUT;
       break;
     }
   }
   return !safety_setup.hyundai_longitudinal && (!safety.acc_main_on || !scc11_fresh);
-}
-
-static bool hyundai_community_stock_passthrough(void) {
-  return hyundai_community_stock_passthrough_at(microsecond_timer_get());
-}
-
-static bool hyundai_community_use_stock_mdps12(void) {
-  // interface.py에서 그랜저 IG HEV 순정 SCC에 선택하는 Community 설정.
-  return safety_setup.current_safety_param == 2U;
 }
 
 static bool hyundai_community_is_generated_msg(const CANPacket_t *msg) {
@@ -247,8 +237,9 @@ static bool hyundai_community_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
-  // 순정으로 전달하는 LFAHDA_MFC와 MDPS12는 호스트 대체 송신을 차단한다.
-  if ((msg->addr == 0x485U) || ((msg->addr == 0x251U) && hyundai_community_use_stock_mdps12())) {
+  // LFAHDA_MFC는 차량에서 생성되어 카메라 버스에서 전달된다.
+  // 호스트가 생성한 대체 메시지는 송신하지 않는다.
+  if (msg->addr == 0x485U) {
     return false;
   }
 
@@ -411,9 +402,11 @@ static bool hyundai_community_fwd_hook(int bus_num, int addr) {
 
   bool blocked = true;
 
-  // IG HEV는 MAIN ON 중에도 순정 MDPS12를 차체에서 카메라로 그대로 전달한다.
+  // LKAS 명령을 제외하고 카메라와 차체 CAN 사이에 전달한다.
   if (bus_num == 0) {
-    blocked = (addr == 0x251) && !hyundai_community_use_stock_mdps12();
+    if( addr != 0x251 ) { // LKAS 15 이벤트 비활성화.
+        blocked = false;
+    }
   }
   if ((bus_num == 2) && (addr != 0x340)) {
     blocked = false;
@@ -422,32 +415,11 @@ static bool hyundai_community_fwd_hook(int bus_num, int addr) {
   return blocked;
 }
 
-static void hyundai_community_fwd_transform(CANPacket_t *msg, int destination_bus) {
-  // 순정 SCC12가 최근에 수신된 경우에만 조향 표시 비트를 설정한다.
-  bool scc12_fresh = false;
-  const safety_config *config = &safety_setup.current_safety_config;
-  for (int i = 0; i < config->rx_checks_len; i++) {
-    const RxStatus *status = &safety.rx_status[i];
-    if (status->msg_seen && (config->rx_checks[i].msg[status->index].addr == 0x421U)) {
-      scc12_fresh = status->valid_checksum && status->valid_quality_flag &&
-                    (status->wrong_counters < 5) &&
-                    (safety_get_ts_elapsed(safety_ts, status->last_timestamp) < HYUNDAI_COMMUNITY_SCC12_TIMEOUT);
-      break;
-    }
-  }
-  if (!hyundai_community_stock_passthrough_at(safety_ts) && !safety_setup.hyundai_longitudinal &&
-      safety.heartbeat_engaged && scc12_fresh && (msg->bus == 2U) && (destination_bus == 0) &&
-      (msg->addr == 0x485U) && (GET_LEN(msg) == 4U)) {
-    msg->data[2] |= 0x10U;
-  }
-}
-
 const safety_hooks hyundai_community_hooks = {
   .init = hyundai_community_init,
   .rx = hyundai_community_rx_hook,
   .tx = hyundai_community_tx_hook,
   .fwd = hyundai_community_fwd_hook,
-  .fwd_transform = hyundai_community_fwd_transform,
   .get_counter = hyundai_community_get_counter,
   .get_checksum = hyundai_community_get_checksum,
   .compute_checksum = hyundai_community_compute_checksum,

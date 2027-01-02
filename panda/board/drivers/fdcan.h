@@ -96,7 +96,7 @@ void process_can(uint8_t can_number) {
     FDCANx->IR |= FDCAN_IR_TFE; // Clear Tx FIFO Empty flag
 
     if ((FDCANx->TXFQS & FDCAN_TXFQS_TFQF) == 0U) {
-      CANPacket_t to_send = {0};
+      CANPacket_t to_send;
       if (can_pop(can_queues[bus_number], &to_send)) {
         if (can_check_checksum(&to_send)) {
           can_health[can_number].total_tx_cnt += 1U;
@@ -212,15 +212,10 @@ static void can_rx(uint8_t can_number) {
       to_send.bus = to_push.bus;
       to_send.data_len_code = to_push.data_len_code;
       (void)memcpy(to_send.data, to_push.data, dlc_to_len[to_push.data_len_code]);
-      mpu_safety_open();
-      bool transform_ok = safety_fwd_transform(&to_send, bus_fwd_num);
-      mpu_safety_close();
       can_set_checksum(&to_send);
 
-      if (transform_ok) {
-        can_send(&to_send, bus_fwd_num, true);
-        can_health[can_number].total_fwd_cnt += 1U;
-      }
+      can_send(&to_send, bus_fwd_num, true);
+      can_health[can_number].total_fwd_cnt += 1U;
     }
 
     #ifdef PANDA_BODY

@@ -185,6 +185,7 @@ class CarState(CarStateBase):
     counts = cp_cam.vl_all["LKAS11"]["CF_Lkas_MsgCount"]
     self.lkas11_counter = int(counts[-1]) if counts else None
     self.clu11 = copy.copy(cp.vl["CLU11"])
+    self.steer_state = cp.vl["MDPS12"]["CF_Mdps_ToiActive"]  # 0 NOT ACTIVE, 1 ACTIVE
     prev_cruise_buttons = self.cruise_buttons[-1]
     prev_main_buttons = self.main_buttons[-1]
     prev_lda_button = self.lda_button

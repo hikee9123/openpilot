@@ -431,27 +431,6 @@ int safety_fwd_hook(int bus_num, int addr) {
   return destination_bus;
 }
 
-bool safety_fwd_transform(CANPacket_t *msg, int destination_bus) {
-  safety_ts = microsecond_timer_get();
-  CANPacket_t other = *msg;
-  current_copy = &safety_b;
-  if (safety_setup.current_hooks->fwd_transform != NULL) {
-    safety_setup.current_hooks->fwd_transform(&other, destination_bus);
-  }
-  current_copy = &safety_a;
-  if (safety_setup.current_hooks->fwd_transform != NULL) {
-    safety_setup.current_hooks->fwd_transform(msg, destination_bus);
-  }
-  bool same = (msg->addr == other.addr) && (msg->bus == other.bus) &&
-              (msg->data_len_code == other.data_len_code) && (msg->fd == other.fd) &&
-              (msg->extended == other.extended) && (msg->returned == other.returned) &&
-              (msg->rejected == other.rejected);
-  for (uint32_t i = 0U; i < GET_LEN(msg); i++) {
-    same = same && (msg->data[i] == other.data[i]);
-  }
-  return safety_redundancy_check(same);
-}
-
 // 1Hz safety function called by main
 void safety_tick(void) {
   safety_ts = microsecond_timer_get();
