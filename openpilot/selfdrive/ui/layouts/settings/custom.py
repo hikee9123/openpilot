@@ -1,13 +1,19 @@
 import raylib_nb as rl
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+from openpilot.common.hardware.hw import Paths
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.custom_settings import DEFAULTS, RANGES, custom_setting_editable, update_custom_setting
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignment
-from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.widgets import Widget
+from openpilot.system.loggerd.driving_logs import delete_driving_logs, log_usage
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, gui_app
+from openpilot.system.ui.lib.multilang import tr, tr_noop
+from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.button import Button, ButtonStyle
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.label import gui_label
-from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem
+from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, ItemAction, ListItem, ToggleAction, button_item, text_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
 
@@ -62,13 +68,94 @@ def _row(title, key, step, formatter, description):
   return CustomSettingItem(title=lambda: tr(title), description=lambda: tr(description), action_item=CustomValue(key, step, formatter))
 
 
+class DrivingLogs(Scroller):
+  def __init__(self):
+    self._worker = ThreadPoolExecutor(max_workers=1)
+    self._job = None
+    self._refresh = True
+    self._deleting = False
+    self._count = 0
+    self._usage = ""
+    self._record = ToggleAction(enabled=self._offroad, callback=self._set_recording)
+    super().__init__([
+      CustomSettingItem(title=lambda: tr("Record driving logs"), action_item=self._record,
+                        description=lambda: tr("Save driving data and video on this device. Diagnostic logs are kept separately.")),
+      text_item(lambda: tr("Stored driving logs"), lambda: self._usage),
+      button_item(lambda: tr("Delete all driving logs"), lambda: tr("Delete"), callback=self._confirm_delete,
+                  enabled=self._can_delete),
+    ], line_separator=True, spacing=0)
+
+  @staticmethod
+  def _offroad():
+    return not ui_state.started and not ui_state.ignition and ui_state.params.get_bool("IsOffroad")
+
+  def show_event(self):
+    super().show_event()
+    self._record.set_state(ui_state.params.get_bool("RecordDrivingLogs"))
+    self._refresh = True
+
+  def _set_recording(self, enabled):
+    if self._offroad():
+      ui_state.params.put_bool("RecordDrivingLogs", enabled, block=True)
+    self._record.set_state(ui_state.params.get_bool("RecordDrivingLogs"))
+
+  def _can_delete(self):
+    return self._job is None and self._count > 0 and self._offroad()
+
+  def _confirm_delete(self):
+    if self._can_delete():
+      gui_app.push_widget(ConfirmDialog(tr("Permanently delete all driving logs and videos on this device?"),
+                                        tr("Delete"), callback=self._on_delete))
+
+  def _on_delete(self, result):
+    # 확인 창을 띄운 사이 시동이 켜졌는지 다시 확인한다.
+    if result == DialogResult.CONFIRM and self._can_delete():
+      self._start_job(delete=True)
+
+  def _start_job(self, delete=False):
+    root = Path(Paths.log_root())
+    self._refresh = False
+    self._deleting = delete
+    self._usage = tr("Deleting...") if delete else tr("Calculating...")
+
+    def run():
+      if delete:
+        delete_driving_logs(root, self._offroad)
+      return log_usage(root)
+
+    self._job = self._worker.submit(run)
+
+  def _update_state(self):
+    # 대용량 로그의 조회와 삭제는 별도 스레드에서 처리한다.
+    if self._job is None and self._refresh:
+      self._start_job()
+    if self._job is not None and self._job.done():
+      try:
+        self._count, size = self._job.result()
+        if size >= 1e9:
+          self._usage = f"{size / 1e9:.2f} GB"
+        elif size >= 1e6:
+          self._usage = f"{size / 1e6:.1f} MB"
+        else:
+          self._usage = f"{size / 1e3:.1f} KB" if size >= 1e3 else f"{size} B"
+        if self._deleting:
+          status = tr("Some logs remain") if self._count else tr("Deleted")
+          self._usage = f"{status} · {self._usage}"
+      except OSError:
+        cloudlog.exception("driving log operation failed")
+        self._count = 0
+        self._usage = tr("Log operation failed")
+      finally:
+        self._job = None
+
+
 class CustomSettingsLayout(Widget):
   def __init__(self):
     super().__init__()
     self._tab = 0
     self._tabs = [self._child(Button(lambda title=title: tr(title), lambda i=i: self._select_tab(i), font_size=46,
                                     button_style=ButtonStyle.PILL))
-                  for i, title in enumerate(("Custom Cruise", "Custom Display", "Custom Vehicle"))]
+                  for i, title in enumerate(("Custom Cruise", "Custom Display", "Custom Vehicle", tr_noop("Log management")))]
     groups = [
       [
         _row("Custom cruise control mode", "ParamCruiseMode", 1, lambda v: "OFF" if v == 0 else f"{tr('Custom mode')} {v}",
@@ -102,6 +189,7 @@ class CustomSettingsLayout(Widget):
       ],
     ]
     self._scrollers = [self._child(Scroller(items, line_separator=True, spacing=0)) for items in groups]
+    self._scrollers.append(self._child(DrivingLogs()))
 
   def _select_tab(self, index):
     if index != self._tab:

@@ -956,3 +956,39 @@ msgstr "가속 중 5km/h마다 SET"
 msgid "Request SET when accelerating past a 5 km/h boundary; requires community cruise mode."
 msgstr "가속 중 5km/h 경계를 넘으면 SET을 요청합니다. 커스텀 크루즈 모드가 필요합니다."
 
+msgid "Log management"
+msgstr "로그 관리"
+
+msgid "Record driving logs"
+msgstr "주행 로그 기록"
+
+msgid "Save driving data and video on this device. Diagnostic logs are kept separately."
+msgstr "주행 데이터와 영상을 기기에 저장합니다. 진단 로그는 별도로 보관됩니다."
+
+msgid "Stored driving logs"
+msgstr "저장된 주행 로그"
+
+msgid "Delete all driving logs"
+msgstr "주행 로그 전체 삭제"
+
+msgid "Delete"
+msgstr "삭제"
+
+msgid "Permanently delete all driving logs and videos on this device?"
+msgstr "기기의 주행 로그와 영상을 모두 삭제할까요?\n삭제 후에는 복구할 수 없습니다."
+
+msgid "Deleting..."
+msgstr "삭제 중..."
+
+msgid "Calculating..."
+msgstr "계산 중..."
+
+msgid "Some logs remain"
+msgstr "일부 로그 남음"
+
+msgid "Deleted"
+msgstr "삭제 완료"
+
+msgid "Log operation failed"
+msgstr "로그 처리 실패"
+
