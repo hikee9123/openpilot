@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.mici.onroad import DIMMED_ICON_ALPHA, glow_highlight
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import SHADOW_ALPHA, SHADOW_OFFSET, SHADOW_SIGMA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade, lerp_color
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
+from openpilot.selfdrive.ui.onroad.preview_state import preview_max_text
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus, ChestnutState
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -141,7 +142,7 @@ class HudRenderer(Widget):
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     if self._preview:
-      # Keep the initial 0 speed and unset MAX, even if the last drive is still in SubMaster.
+      # Never read speed or cruise settings from a previous drive in preview.
       return
     sm = ui_state.sm
     personality = str(sm['selfdriveState'].personality) if ui_state.received_since_started("selfdriveState") else ''
@@ -260,11 +261,12 @@ class HudRenderer(Widget):
     x = rect.x
     y = rect.y
 
-    set_speed = self.set_speed
-    if self.is_cruise_set and not ui_state.is_metric:
-      set_speed *= KM_TO_MILE
-
-    set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(set_speed))
+    if self._preview:
+      set_speed_text = preview_max_text(ui_state.is_metric)
+    elif self.is_cruise_set:
+      set_speed_text = str(round(self.set_speed if ui_state.is_metric else self.set_speed * KM_TO_MILE))
+    else:
+      set_speed_text = CRUISE_DISABLED_CHAR
     scale = 0.5 if self._preview else 1.0
     _draw_text(self._font_display, set_speed_text, rl.Vector2(x + 17 * scale, y - 4 * scale), int(FONT_SIZES.set_speed * scale), alpha, rect)
     _draw_text(self._font_semi_bold, tr("MAX"), rl.Vector2(x + 25 * scale, y + (FONT_SIZES.set_speed - 3) * scale),

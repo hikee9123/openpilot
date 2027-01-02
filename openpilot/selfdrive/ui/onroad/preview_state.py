@@ -1,6 +1,14 @@
 import math
 import time
 
+from openpilot.common.constants import CV
+
+
+def preview_max_text(is_metric: bool) -> str:
+  """Display a sample set speed without changing the HUD's cruise state."""
+  sample_kph = 100
+  return str(sample_kph if is_metric else round(sample_kph * CV.KPH_TO_MPH))
+
 
 class PreviewState:
   """Read-only data for one preview. Ignore messages from a previous drive."""

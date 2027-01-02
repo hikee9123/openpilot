@@ -1,6 +1,7 @@
 import raylib_nb as rl
 from dataclasses import dataclass
 from openpilot.common.constants import CV
+from openpilot.selfdrive.ui.onroad.preview_state import preview_max_text
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -66,7 +67,7 @@ class HudRenderer(Widget):
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     if self._preview:
-      # Keep the initial 0 speed and unset MAX, even if the last drive is still in SubMaster.
+      # Never read speed or cruise settings from a previous drive in preview.
       return
     sm = ui_state.sm
     if not ui_state.received_since_started("carState"):
@@ -139,7 +140,11 @@ class HudRenderer(Widget):
       max_color,
     )
 
-    set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(self.set_speed))
+    if self._preview:
+      set_speed_text = preview_max_text(ui_state.is_metric)
+      set_speed_color = COLORS.WHITE
+    else:
+      set_speed_text = CRUISE_DISABLED_CHAR if not self.is_cruise_set else str(round(self.set_speed))
     speed_text_width = measure_text_cached(self._font_bold, set_speed_text, FONT_SIZES.set_speed).x
     rl.draw_text_ex(
       self._font_bold,
